@@ -3,7 +3,8 @@
 //   data/today.json, data/month.json … 部屋の元の中身（月曜にClaudeが書き換える）
 //   data/state.json                   … 各端末で変えた「差分」（チェック・進み具合・追加した予定・棚の設定）
 // 合鍵（GitHubのトークン）は、その端末のブラウザの中だけに保存する。画面にもチャットにも出さない。
-// 保存は「変わったときだけ」「手が止まって8秒後に1回」。開いたとき・画面に戻ったときに最新を取りにいく。
+// 送る：変えた直後（1.5秒後）に送る。送る前に必ず置き場の最新と合体させるので、相手の変更は消えない。
+// 受け取る：アプリを開いたときと、部屋の「更新」ボタンを押したとき（ウェブサイトの更新と同じ感覚）。
 (function () {
   'use strict';
   var REPO = 'yukizakura0727/cafe-lobby-data';
@@ -78,9 +79,9 @@
     return getFile('data/state.json').then(function (f) {
       busy = false;
       var m = meta();
-      if (!f) { setStatus('ok'); if (m.dirty) schedulePush(0); return false; }
+      if (!f) { setStatus('ok'); if (m.dirty) return push().then(function () { return false; }); return false; }
       var remoteAt = f.json.updatedAt || 0;
-      if (m.dirty && (m.changedAt || 0) > remoteAt) { m.sha = f.sha; setMeta(m); schedulePush(0); setStatus('ok'); return false; }
+      if (m.dirty) { busy = false; return push().then(function () { return true; }); }
       if (remoteAt > (m.syncedAt || 0) || !m.syncedAt) {
         quiet = true; Object.keys(f.json.stores || {}).forEach(function (k) { if (STORES.indexOf(k) >= 0) ls(k, JSON.stringify(f.json.stores[k])); }); quiet = false;
         setMeta({ sha: f.sha, syncedAt: remoteAt, changedAt: remoteAt, dirty: false });
@@ -89,19 +90,55 @@
       m.sha = f.sha; setMeta(m); setStatus('ok'); return false;
     }).catch(function (e) { busy = false; setStatus('err', e.message); return false; });
   }
-  function push() {
-    if (!token() || busy) return;
-    busy = true; setStatus('work');
-    var now = Date.now(), m = meta(), body = { updatedAt: now, device: navigator.userAgent.indexOf('Mobile') >= 0 ? 'スマホ' : 'PC', stores: collect() };
-    var done = function (sha) { busy = false; setMeta({ sha: sha, syncedAt: now, changedAt: now, dirty: false }); setStatus('ok'); };
-    putFile('data/state.json', body, m.sha, '端末の変更を保存（' + body.device + '）').then(done).catch(function (e) {
-      if (!e.conflict) { busy = false; setStatus('err', e.message); return; }
-      // 別の端末が先に保存していた：最新の目印を取り直して、この端末の内容で上書き（最後に変えた方が勝ち）
-      getFile('data/state.json').then(function (f) { return putFile('data/state.json', body, f && f.sha, '端末の変更を保存（' + body.device + '）'); })
-        .then(done).catch(function (e2) { busy = false; setStatus('err', e2.message); });
-    });
+  // 合体：置き場の中身を土台にして、この端末の中身を上から重ねる（同じ所を両方で変えたら、この端末の方を残す）
+  function merge(base, mine) {
+    if (Array.isArray(base) && Array.isArray(mine)) {
+      if (!mine.every(function (x) { return x && typeof x === 'object' && 'id' in x; })) return mine;
+      var out = mine.slice(), ids = {}; mine.forEach(function (x) { ids[x.id] = 1; });
+      base.forEach(function (x) { if (x && x.id != null && !ids[x.id]) out.push(x); });
+      return out;
+    }
+    if (base && mine && typeof base === 'object' && typeof mine === 'object' && !Array.isArray(base) && !Array.isArray(mine)) {
+      var o = Object.assign({}, base); Object.keys(mine).forEach(function (k) { o[k] = k in base ? merge(base[k], mine[k]) : mine[k]; }); return o;
+    }
+    return mine === undefined ? base : mine;
   }
-  function schedulePush(ms) { clearTimeout(pushT); pushT = setTimeout(push, ms == null ? 8000 : ms); }
+  function mergeStores(remote, local) {
+    var out = {}; STORES.forEach(function (k) {
+      if (k === 'cafeLobby.shelf.v1') { out[k] = local[k] || remote[k]; return; } // 棚の並びは端末の物をそのまま使う
+      if (remote[k] && local[k]) out[k] = merge(remote[k], local[k]); else out[k] = local[k] || remote[k];
+      if (out[k] === undefined) delete out[k];
+    }); return out;
+  }
+  function push() {
+    if (!token()) return Promise.resolve();
+    if (busy) { schedulePush(1500); return Promise.resolve(); }
+    busy = true; setStatus('work', '送っています…');
+    var device = navigator.userAgent.indexOf('Mobile') >= 0 ? 'スマホ' : 'PC';
+    var once = function (tries) {
+      return getFile('data/state.json').then(function (f) {
+        var m = meta(), local = collect(), stores = local, pulledNew = false;
+        if (f && (f.json.updatedAt || 0) > (m.syncedAt || 0)) {          // 相手の端末が先に変えていた → 合体
+          stores = mergeStores(f.json.stores || {}, local); pulledNew = true;
+          quiet = true; Object.keys(stores).forEach(function (k) { ls(k, JSON.stringify(stores[k])); }); quiet = false;
+        }
+        var now = Date.now(), body = { updatedAt: now, device: device, stores: stores };
+        return putFile('data/state.json', body, f && f.sha, '端末の変更を保存（' + device + '）').then(function (sha) {
+          setMeta({ sha: sha, syncedAt: now, changedAt: now, dirty: false });
+          if (pulledNew) H.onPulled();
+        });
+      }).catch(function (e) { if (e.conflict && tries > 0) return once(tries - 1); throw e; });
+    };
+    return once(2).then(function () { busy = false; setStatus('ok'); }, function (e) { busy = false; setStatus('err', e.message); });
+  }
+  // 「更新」ボタン：この端末に送っていない変更があれば合体して送り、なければ最新を受け取る
+  function refresh() {
+    if (!token()) return Promise.reject(new Error('この端末にはまだ合鍵が入っていません（右上の鍵マークから）'));
+    clearTimeout(pushT);
+    var p = meta().dirty ? push() : pull();
+    return p.then(function () { if (status.state === 'err') throw new Error(status.msg || 'うまくいきませんでした'); });
+  }
+  function schedulePush(ms) { clearTimeout(pushT); pushT = setTimeout(push, ms == null ? 1500 : ms); }
   // 部屋や棚がブラウザに保存したら、それを合図に同期の予約をする（部屋のプログラムには手を入れない）
   var orig = Storage.prototype.setItem;
   Storage.prototype.setItem = function (k, v) {
@@ -113,7 +150,6 @@
   document.addEventListener('visibilitychange', function () {
     if (!token()) return;
     if (document.visibilityState === 'hidden' && meta().dirty) { clearTimeout(pushT); push(); }
-    if (document.visibilityState === 'visible') pull();
   });
 
   // ---------- 設定の小窓 ----------
@@ -152,7 +188,7 @@
     root.innerHTML = '<div class="sb"><header><b>同期と画面の設定</b><span>PCとスマホで中身をそろえる合鍵と、起動時の画面</span><button data-sy="close">閉じる</button></header>' +
       '<div class="card"><h4>合鍵（同期）</h4><div class="st" aria-live="polite"><i id="syDot"></i><span id="syMsg"></span></div>' +
       '<div class="row"><input type="password" id="syTok" autocomplete="off" spellcheck="false" placeholder="GitHubで作った合鍵（github_pat_…）を貼り付け"><button class="ok" data-sy="save">この合鍵を使う</button></div>' +
-      '<div class="row"><button data-sy="now">今すぐ同期</button><button data-sy="qr" id="syQrBtn">スマホに渡す（QRコード）</button><button data-sy="forget">この端末の合鍵を消す</button></div>' +
+      '<div class="row"><button data-sy="now">今すぐ同期（送る・受け取る）</button><button data-sy="qr" id="syQrBtn">スマホに渡す（QRコード）</button><button data-sy="forget">この端末の合鍵を消す</button></div>' +
       '<div class="qr" id="syQr" hidden><div id="syQrImg"></div><p>スマホのカメラでこのQRコードを読み取ると、合鍵の文字が出てきます。それを「コピー」して、スマホのカフェロビーの合鍵の欄に貼ってください。読み取ったら「隠す」を押してください。</p><button data-sy="qrhide">隠す</button></div>' +
       '<p>合鍵はこの端末のブラウザの中だけに保存されます。画面には表示されません。端末ごとに別の合鍵を作っておくと、なくしたときにその端末の分だけ止められて安心です。</p></div>' +
       '<div class="card"><h4>起動時の画面</h4><label class="tg"><input type="checkbox" id="syAuto">スマホ・タブレットでは、最初にタップしたとき全画面＋横向きにする</label>' +
@@ -175,7 +211,7 @@
           return pull().then(function (got) { if (!got) { var m = meta(); m.dirty = true; m.changedAt = Date.now(); setMeta(m); clearTimeout(pushT); push(); } });
         }).catch(function (e) { if (prev) ls(KEY_TOKEN, prev); else ls(KEY_TOKEN, null); setStatus('err', e.message); });
       }
-      if (a === 'now') { if (!token()) return setStatus('off'); if (meta().dirty) { clearTimeout(pushT); push(); } else pull(); }
+      if (a === 'now') { if (!token()) return setStatus('off'); refresh().then(function () { H.onPulled(); }).catch(function () {}); }
       if (a === 'qr') { if (!token()) return setStatus('err', '先にこの端末に合鍵を入れてください'); showQR(); }
       if (a === 'qrhide') { $('syQr').hidden = true; $('syQrImg').innerHTML = ''; }
       if (a === 'forget') { if (!confirm('この端末の合鍵を消しますか？（中身は消えません）')) return; ls(KEY_TOKEN, null); setMeta({}); setStatus('off'); }
@@ -218,5 +254,5 @@
   }
 
   function init(h) { H = Object.assign(H, h || {}); autoFullOnce(); if (token()) pull(); }
-  window.CafeSync = { init: init, open: open, fetchJSON: fetchJSON, pull: pull, hasKey: function () { return !!token(); } };
+  window.CafeSync = { init: init, open: open, fetchJSON: fetchJSON, pull: pull, refresh: refresh, hasKey: function () { return !!token(); } };
 })();

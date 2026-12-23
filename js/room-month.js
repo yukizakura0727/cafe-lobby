@@ -262,6 +262,7 @@
       '<div class="a page" style="--x:1068;--y:94;--w:530;--h:756"><span class="orn" style="left:calc(var(--p)*26);top:calc(var(--p)*22)">❦</span><span class="orn" style="right:calc(var(--p)*26);top:calc(var(--p)*22);transform:scaleX(-1)">❦</span></div>' +
       rings +
       '<button class="a pill" data-act="home" style="--x:14;--y:12;--w:190;--h:54">‹ ホームへ</button>' +
+      '<button class="a pill" data-act="refresh" style="--x:1440;--y:12;--w:180;--h:54;font-size:calc(var(--p)*21)">↻ 更新</button>' +
       // 左ページ
       '<div class="a ttl" style="--x:212;--y:118;--w:440;--h:70"><img src="img/icon/calendar.webp" alt=""><b>月間カレンダー</b></div>' +
       '<div class="a uline" style="--x:282;--y:190;--w:360;--h:1"></div>' +
@@ -383,6 +384,7 @@
     var b = e.target.closest('button'); if (!b || !root.contains(b)) { if (e.target.id === 'rmDlg') closeDlg(); return; }
     var a = b.dataset.act;
     if (a === 'home') return close();
+    if (a === 'refresh') return doRefresh(b);
     if (b.dataset.mode) { mode = b.dataset.mode; return render(); }
     if (b.dataset.focus) { focus = focus === b.dataset.focus ? '' : b.dataset.focus; renderSide(); return layout(); }
     if (a === 'prev' || a === 'next') {
@@ -438,12 +440,21 @@
   }
   function delEv() {
     var id = editing.id, i = diff.added.findIndex(function (x) { return x.id === id; });
-    if (i >= 0) diff.added.splice(i, 1); else diff.removed[id] = 1;
+    if (i >= 0) diff.added.splice(i, 1);
+    diff.removed[id] = 1; // 消した印を残す（別の端末と合体したときに生き返らないように）
     delete diff.edits[id]; cache = null; save(); closeDlg(); render();
   }
   function openDlg() { $('rmDlg').classList.add('show'); }
   function closeDlg() { $('rmDlg').classList.remove('show'); }
 
+  // 「更新」：別の端末の変更を受け取り、元の中身も読み直して描き直す
+  function doRefresh(b) {
+    if (!window.CafeSync) return;
+    b.disabled = true; b.textContent = '更新中…';
+    var keep = sel, keepMode = mode;
+    CafeSync.refresh().then(function () { seed = null; return open(hooks); }).then(function () { mode = keepMode; select(keep); b.textContent = '✓ 更新しました'; },
+      function (e) { b.textContent = '更新できませんでした'; b.title = e.message; }).then(function () { setTimeout(function () { b.disabled = false; b.textContent = '↻ 更新'; }, 1800); });
+  }
   // ---------- 開く・閉じる ----------
   function open(opts) {
     hooks = opts || {}; stage = document.getElementById('stage');

@@ -171,6 +171,7 @@
       '<div class="a vline" style="--x:930;--y:40;--w:1.5;--h:70"></div>' +
       '<div class="a date" style="--x:960;--y:46;--w:520;--h:56">' + ICO.cal + '<button data-act="prev" aria-label="前の日">‹</button><span id="rtDate"></span><button data-act="next" aria-label="次の日">›</button><button class="now" data-act="now" hidden>今日へ</button></div>' +
       '<button class="a pill" data-act="doc" style="--x:1468;--y:20;--w:180;--h:56;font-size:calc(var(--p)*20)">元のDocを開く</button>' +
+      '<button class="a pill" data-act="refresh" id="rtRef" style="--x:1468;--y:84;--w:180;--h:48;font-size:calc(var(--p)*20)">↻ 更新</button>' +
       '<div class="a board" style="--x:150;--y:138;--w:660;--h:780"><div class="paper">' +
         '<div class="clip"></div><span class="orn" style="right:calc(var(--p)*22);top:calc(var(--p)*20)">❦</span><span class="orn" style="left:calc(var(--p)*22);bottom:calc(var(--p)*18);transform:scaleX(-1)">❦</span>' +
         '<div class="thead"><span></span><span>優先度</span><span>タスク</span></div>' +
@@ -237,12 +238,13 @@
     var b = e.target.closest('button'); if (!b || !root.contains(b)) { if (e.target.id === 'rtDlg') closeDlg(); return; }
     var a = b.dataset.act;
     if (a === 'home') return close();
+    if (a === 'refresh') return doRefresh(b);
     if (a === 'doc') { var l = document.createElement('a'); l.href = DOC_URL; l.target = '_blank'; l.rel = 'noopener'; document.body.appendChild(l); l.click(); l.remove(); return; }
     if (a === 'prev' || a === 'next') { viewDate = addDays(viewDate, a === 'prev' ? -1 : 1); return render(); }
     if (a === 'now') { viewDate = today(); return render(); }
     if (a === 'add') return taskDlg(null);
     if (b.dataset.f) { filter = b.dataset.f; return render(); }
-    if (b.dataset.ck) { var t = findTask(b.dataset.ck); if (!t) return; diff.state[t.id] = t.done ? { done: false } : { done: true, doneAt: hm(), doneDate: today() }; if (!diff.state[t.id].done) delete diff.state[t.id]; save(); return render(); }
+    if (b.dataset.ck) { var t = findTask(b.dataset.ck); if (!t) return; diff.state[t.id] = t.done ? { done: false } : { done: true, doneAt: hm(), doneDate: today() }; save(); return render(); }
     if (b.dataset.ed) return taskDlg(findTask(b.dataset.ed));
     if (b.dataset.gl) return goalDlg(b.dataset.gl);
     if (b.dataset.pri) { b.parentNode.querySelectorAll('button').forEach(function (x) { x.setAttribute('aria-pressed', String(x === b)); }); return; }
@@ -279,8 +281,9 @@
   }
   function delTask() {
     var id = editing.id, arr = diff.added[viewDate] || [], i = arr.findIndex(function (x) { return x.id === id; });
-    if (i >= 0) arr.splice(i, 1); else diff.removed[id] = 1;
-    delete diff.edits[id]; delete diff.state[id];
+    if (i >= 0) arr.splice(i, 1);
+    diff.removed[id] = 1; // 消した印を残す（別の端末と合体したときに生き返らないように）
+    delete diff.edits[id];
     save(); closeDlg(); render();
   }
   var goalEditing = null;
@@ -299,6 +302,13 @@
   function openDlg() { $('rtDlg').classList.add('show'); }
   function closeDlg() { $('rtDlg').classList.remove('show'); }
 
+  // 「更新」：別の端末の変更を受け取り、元の中身も読み直して描き直す
+  function doRefresh(b) {
+    if (!window.CafeSync) return;
+    b.disabled = true; b.textContent = '更新中…';
+    CafeSync.refresh().then(function () { seed = null; return open({ onClose: onCloseCb }); }).then(function () { b.textContent = '✓ 更新しました'; },
+      function (e) { b.textContent = '更新できませんでした'; b.title = e.message; }).then(function () { setTimeout(function () { b.disabled = false; b.textContent = '↻ 更新'; }, 1800); });
+  }
   // ---------- 開く・閉じる ----------
   function open(opts) {
     opts = opts || {};
