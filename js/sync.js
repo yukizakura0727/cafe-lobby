@@ -51,6 +51,18 @@
     });
   }
 
+  // 合鍵の確認：置き場が見えるか（読み）と、書き込みの許可があるか
+  function check() {
+    return fetch('https://api.github.com/repos/' + REPO, { cache: 'no-store', headers: { 'Authorization': 'Bearer ' + token(), 'Accept': 'application/vnd.github+json' } }).then(function (r) {
+      if (r.status === 401) throw new Error('合鍵が使えません。貼り間違いか、合鍵の期限が切れているか、GitHubで削除されています');
+      if (r.status === 404 || r.status === 403) throw new Error('この合鍵には cafe-lobby-data が許可されていません（作るときの「Only select repositories」で cafe-lobby-data を選んでください）');
+      if (!r.ok) throw new Error('GitHubにつながりませんでした（' + r.status + '）。電波を確かめて、もう一度押してください');
+      return r.json();
+    }).then(function (j) {
+      if (j.permissions && j.permissions.push === false) throw new Error('この合鍵は読むだけで、書き込みの許可がありません（Contents を「Read and write」にしてください）');
+    }, function (e) { if (e instanceof TypeError) throw new Error('GitHubにつながりませんでした。電波を確かめて、もう一度押してください'); throw e; });
+  }
+
   // 部屋の元の中身：合鍵があれば非公開の置き場から、なければサイトの見本から
   function fetchJSON(path) {
     var local = function () { return fetch(path).then(function (r) { return r.json(); }); };
@@ -144,11 +156,17 @@
       var a = b.dataset.sy;
       if (a === 'close') close();
       if (a === 'save') {
-        var t = $('syTok').value.trim();
-        if (!/^(github_pat_|ghp_)[A-Za-z0-9_]{20,}$/.test(t)) { setStatus('err', '合鍵の形が違うようです（github_pat_ で始まる文字を貼ってください）'); return; }
-        ls(KEY_TOKEN, t); $('syTok').value = ''; setMeta({}); setStatus('work');
-        // 最初の同期：置き場にまだ差分が無ければ、この端末の内容を最初の差分として置く
-        pull().then(function (got) { if (!got && meta().sha === undefined) { var m = meta(); m.dirty = true; m.changedAt = Date.now(); setMeta(m); schedulePush(0); } });
+        // コピーのときに紛れ込みやすい空白・改行・見えない文字を取り除く（スマホのメッセージアプリ経由など）
+        var t = $('syTok').value.replace(/[\s\u200B-\u200D\u2060\uFEFF]/g, '');
+        if (!t) { setStatus('err', '合鍵の欄が空です。コピーした合鍵を貼り付けてください'); return; }
+        if (!/^(github_pat_|ghp_)/.test(t)) { setStatus('err', '貼った文字が合鍵ではないようです（github_pat_ で始まるはずです）。コピーし直してみてください'); return; }
+        if (!/^(github_pat_|ghp_)[A-Za-z0-9_]{20,}$/.test(t)) { setStatus('err', '合鍵の途中に余計な文字が入っているか、途中で切れているようです。コピーし直してみてください'); return; }
+        var prev = token(); ls(KEY_TOKEN, t); setStatus('work', '合鍵を確かめています…');
+        // まず読めるか → 書けるか、を確かめる。だめなら理由を出して、前の状態に戻す
+        check().then(function () {
+          $('syTok').value = ''; setMeta({});
+          return pull().then(function (got) { if (!got) { var m = meta(); m.dirty = true; m.changedAt = Date.now(); setMeta(m); clearTimeout(pushT); push(); } });
+        }).catch(function (e) { if (prev) ls(KEY_TOKEN, prev); else ls(KEY_TOKEN, null); setStatus('err', e.message); });
       }
       if (a === 'now') { if (!token()) return setStatus('off'); if (meta().dirty) { clearTimeout(pushT); push(); } else pull(); }
       if (a === 'forget') { if (!confirm('この端末の合鍵を消しますか？（中身は消えません）')) return; ls(KEY_TOKEN, null); setMeta({}); setStatus('off'); }
@@ -161,7 +179,7 @@
     var t = token(), s = status.state;
     $('syDot').className = t ? s : '';
     $('syMsg').textContent = !t ? 'まだ合鍵が入っていません（この端末だけに保存しています）'
-      : s === 'work' ? '同期しています…' : s === 'err' ? (status.msg || 'うまくいきませんでした') : '同期できています（' + status.at + '）';
+      : s === 'work' ? (status.msg || '同期しています…') : s === 'err' ? (status.msg || 'うまくいきませんでした') : '同期できています（' + status.at + '）';
   }
   function open() { if (!root) build(); $('syAuto').checked = pref().autoFull; drawStatus(); root.classList.add('show'); }
   function close() { root.classList.remove('show'); }
