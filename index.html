@@ -157,7 +157,7 @@ button:focus-visible{outline:2px solid #fff1c4;outline-offset:2px;border-radius:
     <span class="sep"></span>
     <button class="ico" id="btnFull" aria-label="全画面" title="全画面＋横向き"><svg viewBox="0 0 24 24" style="fill:none;stroke:currentColor;stroke-width:2.2;stroke-linecap:round;stroke-linejoin:round"><path d="M3 8V3h5M16 3h5v5M21 16v5h-5M8 21H3v-5"/></svg></button>
     <span class="sep"></span>
-    <button class="ico" data-todo="通知" aria-label="通知"><svg viewBox="0 0 24 24"><path d="M12 2.5a1.4 1.4 0 0 1 1.4 1.4v.6A6.2 6.2 0 0 1 18.2 10.6v4.6l1.9 2.3v1H3.9v-1l1.9-2.3v-4.6a6.2 6.2 0 0 1 4.8-6.1v-.6A1.4 1.4 0 0 1 12 2.5zM9.6 19.8h4.8a2.4 2.4 0 0 1-4.8 0z"/></svg></button>
+    <button class="ico" id="btnKey" aria-label="合鍵（同期）" title="合鍵（同期）の設定"><svg viewBox="0 0 24 24" style="fill:none;stroke:currentColor;stroke-width:2.2;stroke-linecap:round;stroke-linejoin:round"><circle cx="8" cy="15" r="4.2"/><path d="M11 12l8.5-8.5M16.5 6.5l2.5 2.5M14 9l2 2"/></svg></button>
     <span class="sep"></span>
     <button class="ico" id="btnSet" aria-label="設定（棚の編集）"><svg viewBox="0 0 24 24"><path fill-rule="evenodd" d="M10.3 2h3.4l.5 2.7a7.8 7.8 0 0 1 1.9 1.1l2.6-.9 1.7 2.9-2.1 1.8a7.6 7.6 0 0 1 0 2.2l2.1 1.8-1.7 2.9-2.6-.9a7.8 7.8 0 0 1-1.9 1.1l-.5 2.7h-3.4l-.5-2.7a7.8 7.8 0 0 1-1.9-1.1l-2.6.9-1.7-2.9 2.1-1.8a7.6 7.6 0 0 1 0-2.2L3.6 7.8l1.7-2.9 2.6.9a7.8 7.8 0 0 1 1.9-1.1zM12 8.6a3.4 3.4 0 1 0 0 6.8 3.4 3.4 0 0 0 0-6.8z"/></svg></button>
   </div>
@@ -339,6 +339,7 @@ document.addEventListener('click',e=>{
 });
 $('pickClose').onclick=()=>$('pick').classList.remove('show');
 $('btnSet').onclick=()=>Shelf.openSettings();
+$('btnKey').onclick=()=>CafeSync.open();
 
 // ---- 全画面＋横向き固定（効くかどうかを画面に表示する） ----
 $('btnFull').onclick=async()=>{
