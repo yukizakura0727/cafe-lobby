@@ -303,9 +303,10 @@
   function open(opts) {
     opts = opts || {};
     stage = document.getElementById('stage'); onCloseCb = opts.onClose || null;
-    var ready = seed ? Promise.resolve() : fetch('data/today.json').then(function (r) { return r.json(); }).then(function (j) { seed = j; });
+    var getJ = function (p) { return window.CafeSync ? CafeSync.fetchJSON(p) : fetch(p).then(function (r) { return r.json(); }); };
+    var ready = seed ? Promise.resolve() : getJ('data/today.json').then(function (j) { seed = j; });
     return ready.then(function () {
-      if (!root) { load(); build(); }
+      load(); if (!root) build();
       viewDate = today(); filter = 'all'; render();
       stage.classList.add('room-open');
       requestAnimationFrame(function () { root.classList.add('show'); root.querySelector('[data-act=home]').focus({ preventScroll: true }); });

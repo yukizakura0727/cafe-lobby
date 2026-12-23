@@ -286,6 +286,7 @@ button:focus-visible{outline:2px solid #fff1c4;outline-offset:2px;border-radius:
 <script src="js/manor-parts.js"></script>
 <script src="js/scene-cafe.js"></script>
 <script src="js/cafe3d.js"></script>
+<script src="js/sync.js"></script>
 <script src="js/shelf.js"></script>
 <script>
 {
@@ -296,6 +297,8 @@ const q=ms=>Math.max(1,Math.round(ms/STEP))*STEP;
 
 // ---- 吊り棚：中身・ページ切り替え・設定は js/shelf.js ----
 Shelf.init({toast:m=>toast(m)});
+// 合鍵での同期：別の端末で変えた内容が届いたら、棚を描き直す（部屋は次に開いたときに最新になる）
+CafeSync.init({onPulled:()=>{Shelf.reload();toast('別の端末の変更を読み込みました')}});
 
 // ---- トースト・見本 ----
 let toastT=0;
@@ -485,7 +488,7 @@ $('pitR').oninput=e=>{camS.to=null;camS.pitch=+e.target.value;camMark('')};
 // 背景をドラッグして見回す（ボタン・吹き出し・マスター・パネルの上では動かない）
 let drag=null;
 stage.addEventListener('pointerdown',e=>{
-  if(!C3||e.button>0||e.target.closest('button,a,input,label,textarea,#dev,#modal,#pick,#look,#rmToday,#rmMonth,#shelfSet,#shelfPager,#bubble.clickable'))return;
+  if(!C3||e.button>0||e.target.closest('button,a,input,label,textarea,#dev,#modal,#pick,#look,#rmToday,#rmMonth,#shelfSet,#shelfPager,#syncSet,#bubble.clickable'))return;
   drag={x:e.clientX,y:e.clientY,yaw:camS.yaw,pitch:camS.pitch,id:e.pointerId,w:stage.clientWidth};camS.to=null;
   stage.classList.add('dragging');try{stage.setPointerCapture(e.pointerId)}catch(_){}
 });
@@ -672,7 +675,7 @@ async function start(saved){
   setFrame(anim.motion.greeting.frames[0].path);if(C3)C3.setFrame(frames.get(curPath));draw();
   $('loading').classList.add('gone');
   // 部屋のプログラムと中身は、ホームが表示されたあとで静かに先読みしておく（押した瞬間に開くように）
-  setTimeout(()=>{loadRoom('today').catch(()=>{});loadRoom('month').catch(()=>{});fetch('data/today.json').catch(()=>{});fetch('data/month.json').catch(()=>{})},2500);
+  setTimeout(()=>{loadRoom('today').catch(()=>{});loadRoom('month').catch(()=>{});CafeSync.hasKey()||(fetch('data/today.json').catch(()=>{}),fetch('data/month.json').catch(()=>{}))},2500);
   requestAnimationFrame(tick);
   const keepHidden=!!(saved&&saved.uiHidden);
   setTimeout(()=>{

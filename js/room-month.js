@@ -447,12 +447,13 @@
   // ---------- 開く・閉じる ----------
   function open(opts) {
     hooks = opts || {}; stage = document.getElementById('stage');
+    var getJ = function (p) { return window.CafeSync ? CafeSync.fetchJSON(p) : fetch(p).then(function (r) { return r.json(); }); };
     var ready = seed ? Promise.resolve() : Promise.all([
-      fetch('data/month.json').then(function (r) { return r.json(); }),
-      fetch('data/today.json').then(function (r) { return r.json(); }).catch(function () { return { goals: [] }; })
+      getJ('data/month.json'),
+      getJ('data/today.json').catch(function () { return { goals: [] }; })
     ]).then(function (r) { seed = r[0]; todaySeed = r[1]; todaySeed.days = todaySeed.days || {}; goalsSeed = r[1].goals || []; });
     return ready.then(function () {
-      if (!root) { load(); build(); }
+      load(); if (!root) build();
       cache = null; doneCache = null; mode = 'month'; focus = ''; select(today());
       stage.classList.add('room-open');
       requestAnimationFrame(function () { root.classList.add('show'); root.querySelector('[data-act=home]').focus({ preventScroll: true }); });

@@ -93,7 +93,7 @@
   var sel = -1, draft = null;
   function buildSettings() {
     root = document.createElement('section'); root.id = 'shelfSet'; root.setAttribute('role', 'dialog'); root.setAttribute('aria-label', '棚の設定');
-    root.innerHTML = '<div class="ssBox"><header><b>棚の設定</b><span>アイコンの追加・並べ替え・開くものの設定</span><button class="ssX" data-ss="close">閉じる</button></header>' +
+    root.innerHTML = '<div class="ssBox"><header><b>棚の設定</b><span>アイコンの追加・並べ替え・開くものの設定</span><button class="ssX" data-ss="sync">同期と画面の設定</button><button class="ssX" data-ss="close">閉じる</button></header>' +
       '<div class="ssBody"><div class="ssList" id="ssList"></div><div class="ssEdit" id="ssEdit"></div></div></div>';
     $('stage').appendChild(root);
     root.addEventListener('click', onSet);
@@ -142,6 +142,7 @@
     if (b.dataset.lt) { var t = b.dataset.lt, old = draft.link || {}; draft.link = t === 'url' ? { type: 'url', url: old.url || '' } : t === 'room' ? { type: 'room', room: old.room || 'today' } : t === 'pick' ? old : { type: 'soon', note: old.note }; if (t === 'pick' && old.type !== 'pick') draft.link = clone(items[sel].link); return drawSet(); }
     var a = b.dataset.ss;
     if (a === 'close') return closeSettings();
+    if (a === 'sync') { if (window.CafeSync) CafeSync.open(); return; }
     if (a === 'new') { sel = -1; return pickItem(-1); }
     if (a === 'save') {
       draft.jp = (draft.jp || '').trim(); draft.en = (draft.en || '').trim();
@@ -230,5 +231,6 @@
     });
     render();
   }
-  window.Shelf = { init: init, link: link, openSettings: openSettings };
+  function reload() { items = load(); page = Math.min(page, pages() - 1); render(); }
+  window.Shelf = { init: init, link: link, openSettings: openSettings, reload: reload };
 })();
