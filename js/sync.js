@@ -137,6 +137,12 @@
   #syncSet .st i.ok{background:#8fc46a}#syncSet .st i.work{background:#e6c07a;animation:syncBlink 1s infinite}#syncSet .st i.err{background:#e2604f}
   @keyframes syncBlink{50%{opacity:.3}}
   #syncSet p{margin:0;color:#c9ab7c;font-size:calc(var(--p)*17);line-height:1.6}
+  #syncSet .qr{display:grid;grid-template-columns:calc(var(--p)*230) 1fr auto;gap:calc(var(--p)*18);align-items:center;background:#f4e8cf;border-radius:calc(var(--p)*10);padding:calc(var(--p)*14)}
+  #syncSet .qr[hidden]{display:none}
+  #syncSet .qr p{color:#4a2914}
+  #syncSet .qr button{color:#4a2914;border-color:#b58e5e}
+  #syncSet #syQrImg{width:calc(var(--p)*230);height:calc(var(--p)*230);background:#fff;padding:calc(var(--p)*10);box-sizing:border-box}
+  #syncSet #syQrImg img,#syncSet #syQrImg canvas{width:100%!important;height:100%!important;image-rendering:pixelated}
   #syncSet label.tg{display:flex;align-items:center;gap:calc(var(--p)*12);cursor:pointer}
   #syncSet label.tg input{width:calc(var(--p)*26);height:calc(var(--p)*26);accent-color:#7a1e2c}
   `;
@@ -146,7 +152,8 @@
     root.innerHTML = '<div class="sb"><header><b>同期と画面の設定</b><span>PCとスマホで中身をそろえる合鍵と、起動時の画面</span><button data-sy="close">閉じる</button></header>' +
       '<div class="card"><h4>合鍵（同期）</h4><div class="st" aria-live="polite"><i id="syDot"></i><span id="syMsg"></span></div>' +
       '<div class="row"><input type="password" id="syTok" autocomplete="off" spellcheck="false" placeholder="GitHubで作った合鍵（github_pat_…）を貼り付け"><button class="ok" data-sy="save">この合鍵を使う</button></div>' +
-      '<div class="row"><button data-sy="now">今すぐ同期</button><button data-sy="forget">この端末の合鍵を消す</button></div>' +
+      '<div class="row"><button data-sy="now">今すぐ同期</button><button data-sy="qr" id="syQrBtn">スマホに渡す（QRコード）</button><button data-sy="forget">この端末の合鍵を消す</button></div>' +
+      '<div class="qr" id="syQr" hidden><div id="syQrImg"></div><p>スマホのカメラでこのQRコードを読み取ると、合鍵の文字が出てきます。それを「コピー」して、スマホのカフェロビーの合鍵の欄に貼ってください。読み取ったら「隠す」を押してください。</p><button data-sy="qrhide">隠す</button></div>' +
       '<p>合鍵はこの端末のブラウザの中だけに保存されます。画面には表示されません。端末ごとに別の合鍵を作っておくと、なくしたときにその端末の分だけ止められて安心です。</p></div>' +
       '<div class="card"><h4>起動時の画面</h4><label class="tg"><input type="checkbox" id="syAuto">スマホ・タブレットでは、最初にタップしたとき全画面＋横向きにする</label>' +
       '<p>ブラウザの決まりで、開いた瞬間には全画面にできません。ホーム画面に追加して開いた場合は、最初から全画面になります。</p></div></div>';
@@ -164,16 +171,26 @@
         var prev = token(); ls(KEY_TOKEN, t); setStatus('work', '合鍵を確かめています…');
         // まず読めるか → 書けるか、を確かめる。だめなら理由を出して、前の状態に戻す
         check().then(function () {
-          $('syTok').value = ''; setMeta({});
+          $('syTok').value = ''; setMeta({}); $('syQrBtn').hidden = false;
           return pull().then(function (got) { if (!got) { var m = meta(); m.dirty = true; m.changedAt = Date.now(); setMeta(m); clearTimeout(pushT); push(); } });
         }).catch(function (e) { if (prev) ls(KEY_TOKEN, prev); else ls(KEY_TOKEN, null); setStatus('err', e.message); });
       }
       if (a === 'now') { if (!token()) return setStatus('off'); if (meta().dirty) { clearTimeout(pushT); push(); } else pull(); }
+      if (a === 'qr') { if (!token()) return setStatus('err', '先にこの端末に合鍵を入れてください'); showQR(); }
+      if (a === 'qrhide') { $('syQr').hidden = true; $('syQrImg').innerHTML = ''; }
       if (a === 'forget') { if (!confirm('この端末の合鍵を消しますか？（中身は消えません）')) return; ls(KEY_TOKEN, null); setMeta({}); setStatus('off'); }
     });
     $('syAuto').addEventListener('change', function (e) { var p = pref(); p.autoFull = e.target.checked; setPref(p); });
   }
   function $(id) { return document.getElementById(id); }
+  // QRコードの部品は、押したときに初めて読み込む（合鍵の文字は画面に出さず、QRの絵にだけする）
+  function showQR() {
+    var draw = function () { $('syQrImg').innerHTML = ''; new window.QRCode($('syQrImg'), { text: token(), width: 512, height: 512, correctLevel: window.QRCode.CorrectLevel.M }); $('syQr').hidden = false; };
+    if (window.QRCode) return draw();
+    var sc = document.createElement('script'); sc.src = 'https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js';
+    sc.onload = draw; sc.onerror = function () { setStatus('err', 'QRコードの部品を読み込めませんでした。電波を確かめてください'); };
+    document.head.appendChild(sc);
+  }
   function drawStatus() {
     if (!root) return;
     var t = token(), s = status.state;
@@ -181,8 +198,8 @@
     $('syMsg').textContent = !t ? 'まだ合鍵が入っていません（この端末だけに保存しています）'
       : s === 'work' ? (status.msg || '同期しています…') : s === 'err' ? (status.msg || 'うまくいきませんでした') : '同期できています（' + status.at + '）';
   }
-  function open() { if (!root) build(); $('syAuto').checked = pref().autoFull; drawStatus(); root.classList.add('show'); }
-  function close() { root.classList.remove('show'); }
+  function open() { if (!root) build(); $('syAuto').checked = pref().autoFull; $('syQr').hidden = true; $('syQrImg').innerHTML = ''; $('syQrBtn').hidden = !token(); drawStatus(); root.classList.add('show'); }
+  function close() { root.classList.remove('show'); $('syQr').hidden = true; $('syQrImg').innerHTML = ''; }
 
   // ---------- 最初のタップで全画面＋横向き ----------
   function autoFullOnce() {
