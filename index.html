@@ -1,0 +1,689 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>カフェロビー</title>
+<!-- ホーム画面に追加したとき、ブラウザの枠なしで開くための設定 -->
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="theme-color" content="#140d08">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="カフェロビー">
+<link rel="apple-touch-icon" href="img/app-icon-180.png">
+<link rel="icon" href="img/app-icon-192.png">
+<meta name="claude:search" content="Café-themed personal home screen prototype: a warm wood-and-brass café interior where a barista character idles, polishes a cup, opens a planner and waves hello on arrival, with speech bubbles. Hanging signboards and a chain-hung shelf of icon buttons can be lifted away to view the café. A layered 16:9 landscape scene like a visual-novel or game lobby menu.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:wght@500;600;700&family=Noto+Serif+JP:wght@500;700;900&display=swap">
+<style>
+/* 座標はすべて背景画像(1672×941)のピクセル値。--p = 舞台幅/1672 */
+:root{color-scheme:dark;--jp:"Noto Serif JP","Yu Mincho","Hiragino Mincho ProN",serif;--en:"Cormorant Garamond","Times New Roman",serif;--ink:#4a2914;--cream:#f6e5c3;--gold:#d8a75a}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%}
+html{-webkit-text-size-adjust:100%;text-size-adjust:100%}
+.room-open #nav,.room-open #util,.room-open #dev,.room-open #layerBubble{opacity:0!important;pointer-events:none!important}
+body{margin:0;background:#140d08;color:var(--cream);font-family:var(--jp);overflow:hidden;display:grid;place-items:center;-webkit-tap-highlight-color:transparent;user-select:none;-webkit-user-select:none}
+button{font:inherit;color:inherit;background:none;border:0;padding:0;cursor:pointer}
+button:focus-visible{outline:2px solid #fff1c4;outline-offset:2px;border-radius:4px}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+
+<style>
+.stage{position:relative;width:min(100vw,calc(100dvh * 16 / 9));aspect-ratio:1672/941;overflow:hidden;container-type:inline-size;background:#2a1a10;--p:calc(100cqw / 1672);box-shadow:0 0 80px #000}
+.L{position:absolute;inset:0}
+.at{position:absolute;left:calc(var(--p)*var(--x));top:calc(var(--p)*var(--y));width:calc(var(--p)*var(--w));height:calc(var(--p)*var(--h))}
+#bg img,#bg canvas{width:100%;height:100%;display:block}
+#bg canvas{display:none}
+/* 3D店内のとき：2D背景・切り抜きカウンター・2Dマスター描画は使わず、正面カメラ用の位置に置き直す */
+.is3d #bg canvas{display:block}.is3d #bg img,.is3d #counter,.is3d #master{display:none}
+/* 3D：吹き出しとタップ範囲は、カメラから見たマスターの位置（--mx,--my,--mw：舞台1672基準の画素）に合わせて毎回置き直す */
+.stage{--mx:535;--my:226;--mw:295}
+.is3d #masterHit{--x:calc(var(--mx) + var(--mw)*0.2339);--y:calc(var(--my) + var(--mw)*0.0508);--w:calc(var(--mw)*0.556);--h:calc(var(--mw)*0.898)}
+.is3d #bubble{--x:calc(var(--mx) + var(--mw)*0.4237 - 276);--y:calc(var(--my) - var(--mw)*0.03)}
+.is3d #bubble.long{--x:calc(var(--mx) + var(--mw)*0.4237 - 325);--y:calc(var(--my) - var(--mw)*0.112)}
+.is3d #layerMaster{pointer-events:none}.is3d #masterHit{pointer-events:auto}
+.is3d #bg canvas{touch-action:none;cursor:grab}.stage.dragging #bg canvas{cursor:grabbing}
+#refOverlay{opacity:0;pointer-events:none;transition:opacity .2s}
+#refOverlay img{width:100%;height:100%}
+</style>
+<main class="stage" id="stage">
+  <!-- レイヤー1：背景（マスターなしの店内） -->
+  <div class="L" id="bg"><canvas id="cafe3d"></canvas><img src="img/bg.webp" alt="" draggable="false"></div>
+
+  <!-- レイヤー2：マスター（下中央基準・512px正方形コマ） -->
+  <style>
+  /* 新マスター：512px正方形コマ、底面アンカー x=256,y=498。全モーション同じ位置・同じ大きさ */
+  #master{--x:497;--y:236;--w:271;--h:271}
+  #master canvas{width:100%;height:100%;display:block}
+  #counter{--x:470;--y:494;--w:330;--h:36;pointer-events:none}
+  #counter img{width:100%;height:100%;display:block}
+  #masterHit{--x:560;--y:250;--w:150;--h:244;z-index:2}
+  </style>
+  <div class="L" id="layerMaster">
+    <div class="at" id="master" aria-hidden="true"><canvas id="masterCv"></canvas></div>
+    <!-- カウンター前面（背景から切り出した前景。マスターの腰から下を隠す） -->
+    <div class="at" id="counter"><img src="img/counter_front.webp" alt="" draggable="false"></div>
+    <button class="at" id="masterHit" aria-label="マスターに話しかける（予定帳）"></button>
+  </div>
+
+  <!-- レイヤー3：吹き出し（DOMテキスト） -->
+  <style>
+  #bubble{--x:281;--y:214;--w:330;--h:78;z-index:3;background:url(img/speech_bubble.webp) center/100% 100% no-repeat;display:grid;place-items:center;padding:0 calc(var(--p)*30) calc(var(--p)*17);text-align:center;font-size:calc(var(--p)*16.5);font-weight:500;line-height:1.5;letter-spacing:.03em;white-space:normal;overflow:hidden;color:#f7e8c9;text-shadow:0 1px 2px #1d100899;opacity:0;transform:translateY(calc(var(--p)*6)) scale(.97);transform-origin:86% 100%;transition:opacity .22s ease-out,transform .26s cubic-bezier(.2,.9,.3,1.2);pointer-events:none}
+  #bubble.show{opacity:1;transform:none}
+  #bubble.long{--x:221;--y:186;--w:390;--h:108;padding-bottom:calc(var(--p)*26)}
+  #bubble.clickable{pointer-events:auto;cursor:pointer}
+  #bubble .more{position:absolute;right:calc(var(--p)*30);bottom:calc(var(--p)*24);font-size:calc(var(--p)*11);color:var(--gold);opacity:0;animation:none}
+  #bubble.done .more{opacity:1;animation:nudge 1s ease-in-out infinite}
+  @keyframes nudge{50%{transform:translateY(calc(var(--p)*3))}}
+  </style>
+  <div class="L" id="layerBubble" style="pointer-events:none">
+    <div class="at" id="bubble" role="status" aria-live="polite"><span id="bubbleText"></span><span class="more" aria-hidden="true">▼</span></div>
+  </div>
+
+  <!-- レイヤー4：吊り棚UI（看板・チェーン・棚・アイコン） -->
+  <style>
+  #nav{z-index:4;pointer-events:none;transition:transform .5s cubic-bezier(.55,0,.75,.2),opacity .35s ease-in .15s}
+  #nav.off{transform:translateY(-104%);opacity:0}
+  #nav.boot{transition:none}
+  #nav.on-back{transition:transform .62s cubic-bezier(.2,.85,.25,1),opacity .2s ease-out}
+  #nav button{pointer-events:auto}
+  #nav.off button{pointer-events:none}
+  .chain{background:url(img/chain_narrow.webp) center top/100% auto repeat-y;filter:drop-shadow(1px 2px 1px #1c0f0699)}
+  .sign{display:block;transform-origin:50% 0;transition:filter .2s}
+  .sign::before{content:"";position:absolute;inset:0;background:center/100% 100% no-repeat;filter:drop-shadow(0 calc(var(--p)*6) calc(var(--p)*6) #1a0c0566)}
+  .sign.cream::before{background-image:url(img/primary_cream.webp)}
+  .sign.red::before{background-image:url(img/primary_burgundy.webp)}
+  .sign img{position:absolute;left:calc(var(--p)*var(--ix));top:calc(var(--p)*var(--iy));width:calc(var(--p)*var(--iw));height:calc(var(--p)*var(--ih));object-fit:contain;transition:transform .2s cubic-bezier(.2,.8,.3,1)}
+  .sign b{position:absolute;left:0;right:0;top:calc(var(--p)*137);text-align:center;font-weight:900;font-size:calc(var(--p)*40);line-height:1;letter-spacing:.03em}
+  .sign small{position:absolute;left:0;right:0;top:calc(var(--p)*190);text-align:center;font-family:var(--en);font-weight:600;font-size:calc(var(--p)*20);letter-spacing:.04em;display:flex;justify-content:center;align-items:center;gap:calc(var(--p)*10)}
+  .sign.cream{color:var(--ink)}
+  .sign.cream b{text-shadow:0 1px 0 #fff6e0}
+  .sign.red{color:#fcebd0}
+  .sign.red b{text-shadow:0 2px 2px #2a080899}
+  .sign.red small::before,.sign.red small::after{content:"";width:calc(var(--p)*40);height:1px;background:currentColor;opacity:.75}
+  .sign:hover{filter:brightness(1.06)}
+  .sign:hover img{transform:translateY(calc(var(--p)*-3))}
+  .sign:active{filter:brightness(.95)}
+  .board{background:url(img/shelf_flat.webp) center/100% 100% no-repeat;filter:drop-shadow(0 calc(var(--p)*5) calc(var(--p)*4) #160a0477)}
+  .tile{display:block}
+  .tile img{position:absolute;left:calc(var(--p)*11);width:calc(var(--p)*150);top:0;height:calc(var(--p)*var(--ib));object-fit:contain;object-position:50% 100%;transition:transform .2s cubic-bezier(.2,.8,.3,1);filter:drop-shadow(0 calc(var(--p)*3) calc(var(--p)*3) #1a0c0566)}
+  .tile span{position:absolute;left:0;right:0;bottom:0;height:calc(var(--p)*var(--ph));display:flex;flex-direction:column;align-items:center;justify-content:center;color:#3e2111;font-weight:700;font-size:calc(var(--p)*var(--fs,24));line-height:1.05;letter-spacing:.02em;white-space:nowrap;transition:transform .12s}
+  .tile span::before{content:"";position:absolute;inset:0;z-index:-1;border-style:solid;border-width:calc(var(--p)*18) calc(var(--p)*27);border-image:url(img/button_cream.webp) 48 75 fill / calc(var(--p)*18) calc(var(--p)*27) stretch;filter:drop-shadow(0 calc(var(--p)*3) calc(var(--p)*2) #1a0c0588)}
+  .tile span{isolation:isolate}
+  .tile small{font-family:var(--en);font-weight:600;font-size:calc(var(--p)*14);color:#5a3820;letter-spacing:.03em;margin-top:calc(var(--p)*1)}
+  .tile:hover img{transform:translateY(calc(var(--p)*-4))}
+  .tile:active span{transform:scale(.97)}
+  .swing{animation:swing 1.3s cubic-bezier(.3,.6,.4,1)}
+  @keyframes swing{0%{transform:rotate(0)}18%{transform:rotate(1.4deg)}42%{transform:rotate(-.9deg)}66%{transform:rotate(.45deg)}84%{transform:rotate(-.15deg)}100%{transform:rotate(0)}}
+  </style>
+  <div class="L off boot" id="nav">
+    <!-- 看板の吊りチェーン -->
+    <div class="at chain" style="--x:1024;--y:-20;--w:10;--h:200"></div>
+    <div class="at chain" style="--x:1222;--y:-20;--w:10;--h:196"></div>
+    <div class="at chain" style="--x:1346;--y:-20;--w:10;--h:194"></div>
+    <div class="at chain" style="--x:1553;--y:-20;--w:10;--h:194"></div>
+    <!-- 棚の吊りチェーン＋棚板 -->
+    <div class="L" id="rack" style="transform-origin:78% 0">
+      <div class="at chain" style="--x:1008;--y:-20;--w:11;--h:812"></div>
+      <div class="at chain" style="--x:1610;--y:-20;--w:11;--h:812"></div>
+      <div class="at board" style="--x:975;--y:528;--w:677;--h:56"></div>
+      <div class="at board" style="--x:975;--y:674;--w:677;--h:56"></div>
+      <div class="at board" style="--x:975;--y:747;--w:677;--h:56"></div>
+      <div id="tiles"></div>
+    </div>
+    <!-- 大看板2枚 -->
+    <button class="at sign cream" data-go="calendar" data-link="calendar" style="--x:959;--y:140;--w:323;--h:245;--ix:70;--iy:32;--iw:194;--ih:106"><img src="img/icon/calendar.webp" alt="" draggable="false"><b>月間カレンダー</b><small>Monthly</small></button>
+    <button class="at sign red" data-go="today" data-link="today" style="--x:1300;--y:140;--w:317;--h:245;--ix:66;--iy:28;--iw:176;--ih:100"><img src="img/icon/today.webp" alt="" draggable="false"><b>今日やること</b><small>Today</small></button>
+  </div>
+
+  <!-- レイヤー5：上部ユーティリティ（店内表示・通知・設定） -->
+  <style>
+  #util{--x:1182;--y:12;--w:477;--h:59;z-index:6;background:url(img/utility_bar.webp) center/100% 100% no-repeat;display:flex;align-items:center;padding:0 calc(var(--p)*30) 0 calc(var(--p)*44);filter:drop-shadow(0 calc(var(--p)*4) calc(var(--p)*5) #0e070388)}
+  #util button{height:100%;display:flex;align-items:center;justify-content:center;gap:calc(var(--p)*12);color:#f3e1bd;font-size:calc(var(--p)*22);font-weight:500;letter-spacing:.06em;transition:color .15s,transform .12s}
+  #util button:hover{color:#fff6dc}
+  #util button:active{transform:scale(.95)}
+  #util svg{width:calc(var(--p)*26);height:calc(var(--p)*26);fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+  #util .ico svg{width:calc(var(--p)*30);height:calc(var(--p)*30);fill:currentColor;stroke:none}
+  #btnView{flex:1.75}
+  #util .ico{flex:1}
+  #util .sep{width:1px;height:42%;background:#e4c78f99}
+  </style>
+  <div class="at" id="util">
+    <button id="btnView" aria-pressed="false"><span id="viewLabel">店内表示</span><svg viewBox="0 0 24 24" id="viewIcon"><path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5"/></svg></button>
+    <span class="sep"></span>
+    <button class="ico" id="btnFull" aria-label="全画面" title="全画面＋横向き"><svg viewBox="0 0 24 24" style="fill:none;stroke:currentColor;stroke-width:2.2;stroke-linecap:round;stroke-linejoin:round"><path d="M3 8V3h5M16 3h5v5M21 16v5h-5M8 21H3v-5"/></svg></button>
+    <span class="sep"></span>
+    <button class="ico" data-todo="通知" aria-label="通知"><svg viewBox="0 0 24 24"><path d="M12 2.5a1.4 1.4 0 0 1 1.4 1.4v.6A6.2 6.2 0 0 1 18.2 10.6v4.6l1.9 2.3v1H3.9v-1l1.9-2.3v-4.6a6.2 6.2 0 0 1 4.8-6.1v-.6A1.4 1.4 0 0 1 12 2.5zM9.6 19.8h4.8a2.4 2.4 0 0 1-4.8 0z"/></svg></button>
+    <span class="sep"></span>
+    <button class="ico" id="btnSet" aria-label="設定（棚の編集）"><svg viewBox="0 0 24 24"><path fill-rule="evenodd" d="M10.3 2h3.4l.5 2.7a7.8 7.8 0 0 1 1.9 1.1l2.6-.9 1.7 2.9-2.1 1.8a7.6 7.6 0 0 1 0 2.2l2.1 1.8-1.7 2.9-2.6-.9a7.8 7.8 0 0 1-1.9 1.1l-.5 2.7h-3.4l-.5-2.7a7.8 7.8 0 0 1-1.9-1.1l-2.6.9-1.7-2.9 2.1-1.8a7.6 7.6 0 0 1 0-2.2L3.6 7.8l1.7-2.9 2.6.9a7.8 7.8 0 0 1 1.9-1.1zM12 8.6a3.4 3.4 0 1 0 0 6.8 3.4 3.4 0 0 0 0-6.8z"/></svg></button>
+  </div>
+
+  <!-- 参考画像の重ね合わせ（確認用） -->
+  <div class="L" id="refOverlay" style="z-index:7"><img src="img/ref_home.webp" alt="" draggable="false" loading="lazy"></div>
+
+  <!-- 動作確認パネル -->
+  <style>
+  #dev{position:absolute;left:calc(var(--p)*18);bottom:calc(var(--p)*18);z-index:9;font-size:max(13px,calc(var(--p)*15));font-family:var(--jp)}
+  #devToggle{background:#2a1a10e6;border:1px solid #c79a55;border-radius:calc(var(--p)*8);padding:calc(var(--p)*7) calc(var(--p)*14);color:#f2deb8;font-size:max(13px,calc(var(--p)*15))}
+  #devPanel{position:absolute;left:0;bottom:calc(100% + var(--p)*8);width:max(270px,calc(var(--p)*360));background:#231610f2;border:1px solid #c79a55;border-radius:calc(var(--p)*10);padding:calc(var(--p)*14);display:grid;gap:calc(var(--p)*12);box-shadow:0 calc(var(--p)*8) calc(var(--p)*24) #000a;transform-origin:0 100%;max-height:calc(var(--p)*840);overflow-y:auto;overscroll-behavior:contain;transition:opacity .16s ease-out,transform .18s ease-out}
+  #devPanel[hidden]{display:grid;opacity:0;transform:scale(.96) translateY(calc(var(--p)*6));pointer-events:none}
+  #devPanel h3{margin:0 0 calc(var(--p)*6);font-size:max(11px,calc(var(--p)*13));font-weight:500;color:#d8b77d}
+  .row{display:flex;flex-wrap:wrap;gap:calc(var(--p)*6)}
+  .chip{border:1px solid #9c7444;background:#3b2618;border-radius:calc(var(--p)*6);padding:max(5px,calc(var(--p)*6)) max(9px,calc(var(--p)*11));font-size:max(13px,calc(var(--p)*15));color:#f3e1bf;transition:background .15s}
+  .chip[aria-pressed=true]{background:#8a5a2e;border-color:#f0cf8a}
+  .chip:hover{background:#4d321f}
+  .chip[aria-pressed=true]:hover{background:#966434}
+  label.chip{display:inline-flex;gap:calc(var(--p)*6);align-items:center;cursor:pointer}
+  label.chip input{accent-color:#c8954a;width:calc(var(--p)*15);height:calc(var(--p)*15);margin:0}
+  #refRange{width:100%;accent-color:#c8954a}
+  #readout{font-size:max(11px,calc(var(--p)*12));color:#c9ab7c;font-family:ui-monospace,monospace;line-height:1.5}
+  </style>
+  <div id="dev">
+    <div id="devPanel" hidden>
+      <div><h3>モーション</h3><div class="row">
+        <button class="chip" data-motion="idle" aria-pressed="true">待機</button>
+        <button class="chip" data-motion="polish" aria-pressed="false">カップ磨き</button>
+        <button class="chip" data-motion="planner" aria-pressed="false">予定帳</button>
+        <button class="chip" data-motion="greeting" aria-pressed="false">お出迎え</button>
+      </div></div>
+      <div id="camBox"><h3>カメラ（背景をドラッグでも動かせます）</h3><div class="row">
+        <button class="chip" data-cam="front" aria-pressed="false">正面</button>
+        <button class="chip" data-cam="left" aria-pressed="true">左から</button>
+        <button class="chip" data-cam="right" aria-pressed="false">右から</button>
+        <button class="chip" data-cam="high" aria-pressed="false">少し上から</button>
+        <label class="chip"><input type="checkbox" id="camSway">ゆっくり揺れる</label>
+      </div>
+      <div class="row" style="margin-top:calc(var(--p)*8);align-items:center"><span style="width:4.5em">左右 <span id="yawV">0</span>°</span><input type="range" id="yawR" min="-18" max="18" step="0.5" value="0" style="flex:1;accent-color:#c8954a"></div>
+      <div class="row" style="align-items:center"><span style="width:4.5em">上下 <span id="pitV">0</span>°</span><input type="range" id="pitR" min="-8" max="5" step="0.5" value="0" style="flex:1;accent-color:#c8954a"></div></div>
+      <div class="row"><button class="chip" id="lookOpen" style="border-color:#f0cf8a">見た目の調整パネルを開く</button></div>
+      <div><h3>画質の比較</h3><div class="row">
+        <button class="chip" data-set="hd" aria-pressed="true">HD 1024px</button>
+        <button class="chip" data-set="sd" aria-pressed="false">旧 512px</button>
+        <button class="chip" id="pixBtn" aria-pressed="true">店内のドット化</button>
+      </div></div>
+      <div><h3>レイヤー表示</h3><div class="row">
+        <label class="chip"><input type="checkbox" id="lyBg" checked>背景</label>
+        <label class="chip"><input type="checkbox" id="lyMaster" checked>マスター</label>
+        <label class="chip"><input type="checkbox" id="lyBubble" checked>吹き出し</label>
+        <label class="chip"><input type="checkbox" id="lyNav" checked>吊り棚UI</label>
+      </div></div>
+      <div><h3>確定ホーム画像と重ねる（<span id="refVal">0</span>%）</h3><input type="range" id="refRange" min="0" max="100" value="0"></div>
+      <div id="readout">読み込み中…</div>
+      <div><h3>ページ</h3><div class="row"><a class="chip" href="v2_2d.html" style="text-decoration:none">2D背景版</a><a class="chip" href="v1.html" style="text-decoration:none">旧マスター版（v1）</a></div></div>
+    </div>
+    <button id="devToggle" aria-expanded="false">動作確認 ▴</button>
+  </div>
+
+  <!-- 遷移先の見本・トースト -->
+  <style>
+  #pick{z-index:11;background:#120a06d8;display:grid;place-items:center;opacity:0;pointer-events:none;transition:opacity .2s ease-out}
+  #pick.show{opacity:1;pointer-events:auto}
+  #pick .pkBox{width:calc(var(--p)*1100);background:#2a1a10;border:2px solid #c79a55;border-radius:calc(var(--p)*18);padding:calc(var(--p)*28) calc(var(--p)*34);color:#f2deb8;font-size:calc(var(--p)*22)}
+  #pickTitle{margin:0 0 calc(var(--p)*18);font-size:calc(var(--p)*28);color:#f0cf8a}
+  #pickList{display:grid;grid-template-columns:repeat(3,1fr);gap:calc(var(--p)*18)}
+  #pick .pk{text-align:left;background:#f6e7cf;color:#4a2a18;border-radius:calc(var(--p)*12);padding:calc(var(--p)*18);display:flex;flex-direction:column;gap:calc(var(--p)*8);font-size:calc(var(--p)*19);line-height:1.5;transition:transform .12s}
+  #pick .pk:active{transform:scale(.97)}
+  #pick .pk b{font-size:calc(var(--p)*25);color:#7a1e2c}
+  #pick .pk i{font-style:normal;color:#9a6a3a;font-size:calc(var(--p)*17)}
+  #pickClose{margin-top:calc(var(--p)*20);color:#d9bf92;font-size:calc(var(--p)*22)}
+  #modal{z-index:10;background:#120a06f0;display:grid;place-items:center;opacity:0;pointer-events:none;transition:opacity .2s ease-out}
+  #modal.show{opacity:1;pointer-events:auto}
+  #modal img{width:94%;height:88%;object-fit:contain;transform:scale(.98);transition:transform .25s cubic-bezier(.2,.8,.3,1)}
+  #modal.show img{transform:none}
+  #modal p{position:absolute;bottom:calc(var(--p)*16);margin:0;font-size:calc(var(--p)*15);color:#d9bf92}
+  #back{position:absolute;left:calc(var(--p)*24);top:calc(var(--p)*18);background:#3a2417;border:1px solid #d4aa68;border-radius:calc(var(--p)*8);padding:calc(var(--p)*8) calc(var(--p)*16);font-size:calc(var(--p)*18);color:#fff0d0}
+  #toast{position:absolute;left:50%;bottom:calc(var(--p)*30);z-index:11;transform:translate(-50%,calc(var(--p)*10));opacity:0;background:#2a1a10ee;border:1px solid #c79a55;border-radius:calc(var(--p)*8);padding:calc(var(--p)*9) calc(var(--p)*18);font-size:calc(var(--p)*17);color:#f4e2c0;white-space:nowrap;pointer-events:none;transition:opacity .2s,transform .25s cubic-bezier(.2,.8,.3,1)}
+  #toast.show{opacity:1;transform:translate(-50%,0)}
+  #loading{z-index:12;background:#1a100a;display:grid;place-items:center;font-size:calc(var(--p)*20);color:#e8cfa0;transition:opacity .5s}
+  #loading.gone{opacity:0;pointer-events:none}
+  </style>
+  <!-- 見た目の調整パネル（開発用） -->
+  <style>
+  #look{position:absolute;top:0;right:0;bottom:0;width:max(300px,calc(var(--p)*560));z-index:9;background:#1d120cf0;border-left:1px solid #c79a55;display:flex;flex-direction:column;font-size:max(12px,calc(var(--p)*15));color:#f2dfbb;transform:translateX(102%);transition:transform .28s cubic-bezier(.2,.8,.3,1);box-shadow:-10px 0 30px #0008}
+  #look.open{transform:none}
+  #look header{display:flex;flex-wrap:wrap;align-items:center;gap:6px 8px;padding:10px 12px 6px;border-bottom:1px solid #6b4a2a}
+  #look header b{flex:1 1 auto;font-size:1.05em;white-space:nowrap}
+  #lookTabs{display:flex;flex-wrap:wrap;gap:5px;padding:8px 12px;border-bottom:1px solid #4d331d}
+  #lookBody{flex:1;overflow-y:auto;padding:6px 12px 16px;overscroll-behavior:contain}
+  #look .sec{display:flex;align-items:center;gap:8px;margin:14px 0 4px;padding-top:8px;border-top:1px solid #4d331d;color:#e9c98d;font-weight:700}
+  #look .sec:first-child{border-top:0;margin-top:4px}
+  #look .sec span{flex:1}
+  #look .rowL{display:grid;grid-template-columns:7.6em minmax(0,1fr) 4.2em;align-items:center;gap:8px;padding:3px 0}
+  #look .rowL label{color:#d9c19a;font-size:.93em}
+  #look input[type=range]{width:100%;accent-color:#c8954a;height:22px}
+  #look input[type=number]{width:100%;background:#2c1c12;border:1px solid #6b4a2a;border-radius:4px;color:#f6e6c6;font:inherit;font-size:.9em;padding:2px 4px}
+  #look input[type=color]{width:100%;height:24px;border:1px solid #6b4a2a;background:none;padding:0}
+  #look .sw{position:relative;width:38px;height:22px;border-radius:11px;background:#4a3020;border:1px solid #8a6238;flex:none;transition:background .15s}
+  #look .sw::after{content:"";position:absolute;top:2px;left:2px;width:16px;height:16px;border-radius:50%;background:#e8d2a8;transition:transform .15s}
+  #look .sw[aria-pressed=true]{background:#a8743c}
+  #look .sw[aria-pressed=true]::after{transform:translateX(16px)}
+  #look textarea{width:100%;min-height:9em;background:#2c1c12;border:1px solid #6b4a2a;border-radius:6px;color:#f6e6c6;font:12px/1.4 ui-monospace,monospace;padding:6px}
+  #look .note{color:#bfa47c;font-size:.88em;margin:6px 0;line-height:1.5}
+  </style>
+  <aside id="look" aria-label="見た目の調整">
+    <header><b>見た目の調整</b><button class="chip" id="lookCompare" aria-pressed="false">効果をすべて切って比べる</button><button class="chip" id="lookClose" aria-label="閉じる">閉じる</button></header>
+    <div id="lookTabs"></div>
+    <div id="lookBody"></div>
+  </aside>
+  <div class="L" id="modal" role="dialog" aria-label="遷移先の見本"><img id="modalImg" alt="遷移先のデザイン見本"><button id="back">← ホームへ</button><p>デザイン見本（画面は未実装）</p></div>
+  <div class="L" id="pick" role="dialog" aria-labelledby="pickTitle"><div class="pkBox"><p id="pickTitle"></p><div id="pickList"></div><button id="pickClose">← ホームへ</button></div></div>
+  <div id="toast" role="status"></div>
+  <div class="L" id="loading"><span id="loadText">素材を読み込み中…</span></div>
+</main>
+
+<style>
+#rotate{display:none;position:fixed;top:12px;left:50%;transform:translateX(-50%);background:#2a1a10ee;border:1px solid #c79a55;border-radius:8px;padding:8px 14px;font-size:13px;color:#f2deb8;z-index:20;white-space:nowrap}
+@media (orientation:portrait) and (max-width:820px){#rotate{display:block}}
+</style>
+<div id="rotate">横向きにすると大きく表示されます</div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script src="js/core.js"></script>
+<script src="js/manor-parts.js"></script>
+<script src="js/scene-cafe.js"></script>
+<script src="js/cafe3d.js"></script>
+<script src="js/shelf.js"></script>
+<script>
+{
+const $=id=>document.getElementById(id);
+const stage=$('stage'),masterEl=$('master'),bubble=$('bubble'),bubbleText=$('bubbleText'),nav=$('nav'),rack=$('rack');
+const STEP=1000/30; // 画面更新30FPSに合わせて保持時間を丸める
+const q=ms=>Math.max(1,Math.round(ms/STEP))*STEP;
+
+// ---- 吊り棚：中身・ページ切り替え・設定は js/shelf.js ----
+Shelf.init({toast:m=>toast(m)});
+
+// ---- トースト・見本 ----
+let toastT=0;
+function toast(msg){const t=$('toast');t.textContent=msg;t.classList.add('show');clearTimeout(toastT);toastT=setTimeout(()=>t.classList.remove('show'),2600)}
+const REF={calendar:'img/ref_calendar_selected.webp',today:'img/ref_today_selected.webp',journal:'img/ref_journal_hanging_selected.webp'};
+// ---- 吊り棚・看板のつなぎ先（段階1：すべて別の画面で開く） ----
+// soon：まだ作っていないもの（見本があれば見本を出す）／pick：候補から選ぶ
+const A='https://claude.ai/artifact/';
+// 看板2枚のつなぎ先。棚のアイコンのつなぎ先は js/shelf.js（アプリ内の設定で変えられる）
+const LINKS={
+  calendar:{room:'month',name:'月間カレンダー'},
+  today:{room:'today',name:'今日やること'}
+};
+// ---- カフェの中で開く部屋（使うときに初めて読み込む） ----
+const ROOMS={today:{src:'js/room-today.js',api:()=>window.RoomToday},month:{src:'js/room-month.js',api:()=>window.RoomMonth}};
+const roomLoad={};
+function loadRoom(key){const R=ROOMS[key];if(!R)return Promise.reject();if(R.api())return Promise.resolve(R.api());
+  return roomLoad[key]||(roomLoad[key]=new Promise((ok,ng)=>{const s=document.createElement('script');s.src=R.src;s.onload=()=>ok(R.api());s.onerror=ng;document.head.appendChild(s)}))}
+function openRoom(key){loadRoom(key).then(api=>api.open({openRoom})).catch(()=>toast('部屋を開けませんでした。もう一度押してください'))}
+function openURL(url,name){
+  const a=document.createElement('a');a.href=url;a.target='_blank';a.rel='noopener';document.body.appendChild(a);a.click();a.remove();
+  toast(name+' を別の画面で開きます');
+}
+function showPick(L){
+  $('pickTitle').textContent=L.name+'：どれを開きますか？';
+  $('pickList').innerHTML=L.pick.map((c,i)=>`<button class="pk" data-pk="${i}"><b>${c.name}</b><i>${c.when}</i><span>${c.what}</span></button>`).join('');
+  $('pickList').onclick=e=>{const b=e.target.closest('[data-pk]');if(!b)return;const c=L.pick[+b.dataset.pk];$('pick').classList.remove('show');openURL(c.url,c.name)};
+  $('pick').classList.add('show');
+}
+document.addEventListener('click',e=>{
+  const ln=e.target.closest('[data-link]'),todo=e.target.closest('[data-todo]');
+  if(ln){const L=LINKS[ln.dataset.link]||Shelf.link(ln.dataset.link);if(!L)return;
+    if(L.room)openRoom(L.room);
+    else if(L.url)openURL(L.url,L.name);
+    else if(L.pick)showPick(L);
+    else if(L.soon){if(L.ref&&REF[L.ref]){$('modalImg').src=REF[L.ref];$('modal').classList.add('show')}toast(L.name+'：準備中です'+(L.note?'（'+L.note+'）':'（これから作ります）'))}}
+  else if(todo)toast(todo.dataset.todo+'：遷移先はまだ未接続です');
+});
+$('pickClose').onclick=()=>$('pick').classList.remove('show');
+$('btnSet').onclick=()=>Shelf.openSettings();
+
+// ---- 全画面＋横向き固定（効くかどうかを画面に表示する） ----
+$('btnFull').onclick=async()=>{
+  const d=document,el=d.documentElement,on=d.fullscreenElement||d.webkitFullscreenElement;
+  if(on){(d.exitFullscreen||d.webkitExitFullscreen).call(d);return}
+  const req=el.requestFullscreen||el.webkitRequestFullscreen;
+  let fs='×',lock='×';
+  if(req){try{await req.call(el,{navigationUI:'hide'});fs='○'}catch(_){}}
+  if(fs==='○'&&screen.orientation&&screen.orientation.lock){try{await screen.orientation.lock('landscape');lock='○'}catch(_){}}
+  toast(`全画面 ${fs}／横向き固定 ${lock}`+(fs==='×'?'（この画面では全画面にできませんでした）':''));
+};
+$('back').onclick=()=>$('modal').classList.remove('show');
+addEventListener('keydown',e=>{if(e.key==='Escape'){$('modal').classList.remove('show');$('pick').classList.remove('show')}});
+
+// ---- 吊り棚の表示・非表示（店内表示） ----
+let uiHidden=false;
+function setUI(hide,instant){
+  uiHidden=hide;
+  nav.classList.toggle('on-back',!hide);
+  nav.classList.toggle('off',hide);
+  $('btnView').setAttribute('aria-pressed',String(hide));
+  $('viewLabel').textContent=hide?'メニュー表示':'店内表示';
+  $('viewIcon').innerHTML=hide?'<path d="M9 4v5H4M20 9h-5V4M15 20v-5h5M4 15h5v5"/>':'<path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5"/>';
+  if(!hide&&!instant){
+    for(const el of [rack,...nav.querySelectorAll('.sign')]){el.classList.remove('swing');void el.offsetWidth;el.classList.add('swing')}
+  }
+  try{window.claude?.hot?.snapshot(()=>({uiHidden}))}catch(_){}
+}
+$('btnView').onclick=()=>setUI(!uiHidden);
+
+// ---- 吹き出し ----
+let typeT=0,typedDone=true;
+function say(text,{long=false,type=false}={}){
+  clearInterval(typeT);
+  bubble.classList.toggle('long',long);
+  bubble.classList.remove('done','clickable');
+  bubble.classList.add('show');
+  if(!type){bubbleText.textContent=text;typedDone=true;return Promise.resolve()}
+  typedDone=false;bubbleText.textContent='';let i=0;
+  const t0=performance.now();
+  return new Promise(res=>{typeT=setInterval(()=>{i=Math.min(text.length,Math.floor((performance.now()-t0)/60)+1);bubbleText.textContent=text.slice(0,i);if(i>=text.length){clearInterval(typeT);typedDone=true;res()}},30)});
+}
+function hush(){clearInterval(typeT);bubble.classList.remove('show','done','clickable')}
+
+// ---- 新マスター：コマ再生（animation.json v2 を正とする） ----
+// 絵のコマ切り替えは指定ms（時刻基準）、画面の描き直しは約30fpsで別管理。補間・クロスフェード・色補正なし。
+// マスター素材：HD版（1024px）を使う。比較用に旧512px版も切り替えて読める（別フォルダで混在させない）
+const SETS={hd:'img/master_v2_hd/',sd:'img/master_v2/'};
+let setKey='hd',BASE=SETS.hd;
+const frameSets={};
+const cv=$('masterCv'),ctx=cv.getContext('2d');
+let frames=new Map();
+let anim=null,player=null,curPath='',dirty=true,state='boot',holding=false,idleSince=0,token=0;
+// 正面カメラ（箱庭アルバムの「夕暮れのカフェ」をそのまま使い、カメラだけ決める）
+// near=14：カメラのすぐ前にある大きな観葉植物2鉢だけを画面から外す（モデル自体は変更しない）
+// charRect：マスターの板が画面上で占める位置（舞台1672×941に対する割合）。板は奥行きz=5（奥の棚とカウンターの間）に立つ
+// fov 24.2：前の画角(30)から画面中央を中心に約1.25倍寄せた（マスターを大きく映して解像感を上げる）
+// 見た目の調整値（カメラ・光・仕上げ・マスター）は js/cafe3d.js の DEFAULTS が初期値。
+// 調整パネルで「保存」した値は、この端末のブラウザに残り、次に開いたとき自動で読み込む。
+const LOOK_KEY='cafeLobby.look.v1';
+function loadLook(){try{const t=localStorage.getItem(LOOK_KEY);return t?JSON.parse(t):null}catch(_){return null}}
+const POLISH_AFTER=30000,POLISH_CYCLES=3;
+let C3=null;
+function setFrame(p){if(p!==curPath){curPath=p;dirty=true;if(C3)C3.setFrame(frames.get(p))}}
+function play(name,seq,{loop=false,cycles=0,onEnd}={}){
+  state=name;
+  player={seq,i:0,start:performance.now(),loop,cycles,done:0,onEnd};
+  setFrame(seq[0].path);markMotion();
+}
+function stopAll(){player=null;holding=false;token++;clearInterval(typeT)}
+function advance(now){
+  const p=player;if(!p)return;
+  while(player===p&&now-p.start>=p.seq[p.i].ms){
+    p.start+=p.seq[p.i].ms;p.i++;
+    if(p.i>=p.seq.length){
+      p.done++;
+      if(p.loop&&(!p.cycles||p.done<p.cycles)){p.i=0}
+      else{player=null;p.onEnd&&p.onEnd();return}
+    }
+    setFrame(p.seq[p.i].path);
+  }
+}
+function draw(){
+  if(C3){dirty=false;return}
+  const r=cv.getBoundingClientRect(),dpr=devicePixelRatio||1;
+  const w=Math.max(1,Math.round(r.width*dpr));
+  if(cv.width!==w){cv.width=w;cv.height=w}
+  const im=frames.get(curPath);
+  ctx.clearRect(0,0,w,w);
+  if(!im)return;
+  // 縮小表示のときは、元素材から表示の大きさへ高品質に縮めた絵を使う（拡大はそのまま線形）
+  ctx.imageSmoothingEnabled=true;ctx.imageSmoothingQuality='high';
+  ctx.drawImage(w<im.naturalWidth?scaled2d(im,w):im,0,0,w,w);
+  dirty=false;
+}
+const sc2d=new Map();let sc2dW=0;
+function scaled2d(im,w){
+  if(w!==sc2dW){sc2d.clear();sc2dW=w}
+  let c=sc2d.get(im);if(c)return c;
+  let src=im,cw=im.naturalWidth;
+  while(cw/2>=w){const h=Math.round(cw/2),t=document.createElement('canvas');t.width=t.height=h;const g=t.getContext('2d');g.imageSmoothingQuality='high';g.drawImage(src,0,0,h,h);src=t;cw=h}
+  c=document.createElement('canvas');c.width=c.height=w;const g=c.getContext('2d');g.imageSmoothingQuality='high';g.drawImage(src,0,0,w,w);
+  sc2d.set(im,c);return c;
+}
+new ResizeObserver(()=>{dirty=true}).observe(stage);
+let lastTick=0;
+function tick(now){
+  requestAnimationFrame(tick);
+  if(now-lastTick<STEP-2)return;
+  lastTick=now;
+  advance(now);
+  if(state==='idle'&&now-idleSince>POLISH_AFTER)toPolish(true);
+  if(C3)camTick(now);
+  if(dirty)draw();
+  readout();
+}
+
+// ---- 斜めカメラ ----
+// マスターの立ち位置を軸に、正面の構図を回す。角度別の絵がないので、回せる範囲は控えめ（左右±18°・上下-8〜+5°）。
+// マスターの板は左右だけカメラの方を向く。吹き出し・タップ範囲は映った位置に追従。
+const CAMS={front:[0,0],left:[-13,-1.5],right:[13,-1.5],high:[0,-7]};
+const YAW_MAX=18,PIT_MIN=-8,PIT_MAX=5;
+// 起動時のカメラ：「左から」
+const CAM_START='left';
+const camS={yaw:CAMS[CAM_START][0],pitch:CAMS[CAM_START][1],from:null,to:null,t0:0,dur:1100,sway:false,swayAmt:0};
+const clampV=(v,a,b)=>Math.max(a,Math.min(b,v));
+function camGo(yaw,pitch,dur=1100){camS.from=[camS.yaw,camS.pitch];camS.to=[clampV(yaw,-YAW_MAX,YAW_MAX),clampV(pitch,PIT_MIN,PIT_MAX)];camS.t0=performance.now();camS.dur=dur}
+function camMark(key){document.querySelectorAll('[data-cam]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.cam===key)))}
+let lastAnchor='';
+function camTick(now){
+  if(camS.to){const k=Math.min(1,(now-camS.t0)/camS.dur),e=k<.5?4*k*k*k:1-((-2*k+2)**3)/2;
+    camS.yaw=camS.from[0]+(camS.to[0]-camS.from[0])*e;camS.pitch=camS.from[1]+(camS.to[1]-camS.from[1])*e;if(k>=1)camS.to=null}
+  camS.swayAmt+=((camS.sway?1:0)-camS.swayAmt)*0.04;
+  const t=now/1000,sy=camS.swayAmt*(3.2*Math.sin(t*2*Math.PI/26)+0.8*Math.sin(t*2*Math.PI/9.5)),sp=camS.swayAmt*(0.7*Math.sin(t*2*Math.PI/31+1));
+  C3.setView(clampV(camS.yaw+sy,-YAW_MAX-4,YAW_MAX+4),clampV(camS.pitch+sp,PIT_MIN-1,PIT_MAX+1));
+  const r=C3.charScreenRect(),a=`${(r[0]*1672).toFixed(1)}|${(r[1]*941).toFixed(1)}|${(r[2]*1672).toFixed(1)}`;
+  if(a!==lastAnchor){lastAnchor=a;const [x,y,w]=a.split('|');stage.style.setProperty('--mx',x);stage.style.setProperty('--my',y);stage.style.setProperty('--mw',w)}
+  const yv=Math.round(camS.yaw*2)/2,pv=Math.round(camS.pitch*2)/2;
+  if(look&&look.view&&!camS.to){look.view.yaw=yv;look.view.pitch=pv}
+  if($('yawV').textContent!==String(yv)){$('yawV').textContent=yv;$('yawR').value=yv}
+  if($('pitV').textContent!==String(pv)){$('pitV').textContent=pv;$('pitR').value=pv}
+}
+document.querySelectorAll('[data-cam]').forEach(b=>b.onclick=()=>{const c=CAMS[b.dataset.cam];camGo(c[0],c[1]);camMark(b.dataset.cam)});
+$('camSway').onchange=e=>{camS.sway=e.target.checked};
+$('yawR').oninput=e=>{camS.to=null;camS.yaw=+e.target.value;camMark('')};
+$('pitR').oninput=e=>{camS.to=null;camS.pitch=+e.target.value;camMark('')};
+// 背景をドラッグして見回す（ボタン・吹き出し・マスター・パネルの上では動かない）
+let drag=null;
+stage.addEventListener('pointerdown',e=>{
+  if(!C3||e.button>0||e.target.closest('button,a,input,label,textarea,#dev,#modal,#pick,#look,#rmToday,#rmMonth,#shelfSet,#shelfPager,#bubble.clickable'))return;
+  drag={x:e.clientX,y:e.clientY,yaw:camS.yaw,pitch:camS.pitch,id:e.pointerId,w:stage.clientWidth};camS.to=null;
+  stage.classList.add('dragging');try{stage.setPointerCapture(e.pointerId)}catch(_){}
+});
+stage.addEventListener('pointermove',e=>{
+  if(!drag||e.pointerId!==drag.id)return;
+  camS.yaw=clampV(drag.yaw-(e.clientX-drag.x)/drag.w*40,-YAW_MAX,YAW_MAX);
+  camS.pitch=clampV(drag.pitch+(e.clientY-drag.y)/drag.w*24,PIT_MIN,PIT_MAX);
+  if(Math.abs(e.clientX-drag.x)+Math.abs(e.clientY-drag.y)>4)camMark('');
+});
+const endDrag=e=>{if(drag&&e.pointerId===drag.id){drag=null;stage.classList.remove('dragging')}};
+stage.addEventListener('pointerup',endDrag);stage.addEventListener('pointercancel',endDrag);
+
+const LINES={greeting:'おかえり。今日もお疲れ様。',polish:'ゆっくりしていってね。',planner:'今日の予定と、やることリストを確認しておいてね。'};
+function toIdle(){
+  const M=anim.motion;
+  play('idle',M.idle.frames,{loop:true});
+  idleSince=performance.now();
+}
+function toGreeting(){
+  stopAll();const t=token;
+  play('greeting',anim.motion.greeting.frames,{onEnd:()=>{if(t===token)toIdle()}});
+  setTimeout(()=>{if(t===token)say(LINES.greeting,{type:true})},350);
+}
+function toPolish(auto){
+  stopAll();const t=token;
+  if(auto)hush();else say(LINES.polish);
+  play('polish',anim.motion.polish.frames,{loop:true,cycles:POLISH_CYCLES,onEnd:()=>{if(t===token){hush();toIdle()}}});
+}
+function toPlanner(){
+  if(state.startsWith('planner'))return;
+  stopAll();hush();const t=token;const P=anim.motion.planner;
+  play('planner-entry',P.entry,{onEnd:()=>{
+    if(t!==token)return;
+    state='planner-hold';holding=true;setFrame(P.hold.path);markMotion();
+    say(LINES.planner,{long:true,type:true}).then(()=>{if(t===token&&holding)bubble.classList.add('done','clickable')});
+  }});
+}
+function closePlanner(){
+  if(state!=='planner-hold')return;
+  if(!typedDone){clearInterval(typeT);bubbleText.textContent=LINES.planner;typedDone=true;bubble.classList.add('done','clickable');return}
+  stopAll();hush();const t=token;
+  play('planner-exit',anim.motion.planner.exit,{onEnd:()=>{if(t===token)toIdle()}});
+}
+function mode(m){({idle:()=>{stopAll();hush();toIdle()},polish:()=>toPolish(false),planner:toPlanner,greeting:toGreeting})[m]()}
+function markMotion(){
+  const m=state.startsWith('planner')?'planner':state;
+  document.querySelectorAll('[data-motion]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.motion===m)));
+}
+$('masterHit').onclick=()=>{if(state==='planner-hold')closePlanner();else if(!state.startsWith('planner'))toPlanner()};
+bubble.onclick=closePlanner;
+document.querySelectorAll('[data-motion]').forEach(b=>b.onclick=()=>mode(b.dataset.motion));
+document.querySelectorAll('[data-set]').forEach(b=>b.onclick=()=>switchSet(b.dataset.set));
+$('pixBtn').onclick=()=>{if(!C3)return;look.pixel.on=!look.pixel.on;applyLook()};
+// 予定表・今日やることの看板：既存の見本表示はそのまま、同時に予定帳を開く
+document.querySelectorAll('.sign[data-go]').forEach(b=>b.addEventListener('click',toPlanner));
+// 操作があれば「長い待機」の計測をやり直す
+addEventListener('pointerdown',()=>{idleSince=performance.now()},true);
+
+// ---- 動作確認パネル ----
+$('devToggle').onclick=()=>{const p=$('devPanel'),open=p.hidden;p.hidden=!open;$('devToggle').setAttribute('aria-expanded',String(open));$('devToggle').textContent=open?'動作確認 ▾':'動作確認 ▴'};
+const lay={lyBg:'bg',lyMaster:'layerMaster',lyBubble:'layerBubble',lyNav:'nav'};
+for(const [c,l] of Object.entries(lay))$(c).onchange=e=>{const on=e.target.checked;
+  if(C3&&c==='lyBg'){C3.showScene(on);return}
+  if(C3&&c==='lyMaster')C3.showChar(on);
+  $(l).style.visibility=on?'':'hidden'};
+$('refRange').oninput=e=>{$('refVal').textContent=e.target.value;$('refOverlay').style.opacity=e.target.value/100};
+const NAMES={boot:'起動中',greeting:'お出迎え',idle:'待機',polish:'カップ磨き','planner-entry':'予定帳（開く）','planner-hold':'予定帳（保持中・クリックで閉じる）','planner-exit':'予定帳（閉じる）'};
+let lastRead='';
+function readout(){
+  const fi=C3?C3.info():null,im=frames.get(curPath);
+  const s=`状態: ${NAMES[state]||state}\nコマ: ${curPath.replace('.png','')}\n吊り棚: ${uiHidden?'退避中':'表示中'}\n素材: ${im?im.naturalWidth+'×'+im.naturalHeight:'-'}${fi?`\nマスター描画: ${fi.tex}\n描画バッファ: ${fi.buf}`:''}`;
+  if(s!==lastRead){const r=$('readout');r.textContent='';s.split('\n').forEach((l,i)=>{if(i)r.append(document.createElement('br'));r.append(l)});lastRead=s}
+}
+
+// ---- 見た目の調整パネル ----
+let look=null,lookTab='光',lookRaf=0,compareOff=false;
+const gp=(o,path)=>path.split('.').reduce((a,k)=>a==null?a:a[k],o);
+const spv=(o,path,v)=>{const ks=path.split('.'),last=ks.pop();ks.reduce((a,k)=>a[k],o)[last]=v};
+function lightItems(){return look.lights.map((L,i)=>[{sec:L.name,on:`lights.${i}.on`},{k:`lights.${i}.int`,l:'強さ',min:0,max:3,step:0.01},{k:`lights.${i}.color`,l:'色',type:'color'},{k:`lights.${i}.pos.0`,l:'位置 左右',min:-22,max:26,step:0.1},{k:`lights.${i}.pos.1`,l:'位置 高さ',min:1,max:18,step:0.1},{k:`lights.${i}.pos.2`,l:'位置 奥行き',min:-1,max:20,step:0.1},{k:`lights.${i}.dist`,l:'届く距離',min:2,max:40,step:0.5},{k:`lights.${i}.decay`,l:'減衰（離れると暗く）',min:0,max:3,step:0.05}]).flat()}
+const LOOK_TABS={
+ '光':()=>[{sec:'環境光（暗部を真っ黒にしない光）',on:'amb.on'},{k:'amb.int',l:'強さ',min:0,max:1.5,step:0.01},{k:'amb.kelvin',l:'色温度 K',min:1800,max:9000,step:50},{k:'amb.ground',l:'床側の色',type:'color'},
+   {sec:'天井からの主光源（影を落とす光）',on:'key.on'},{k:'key.int',l:'強さ',min:0,max:1.5,step:0.01},{k:'key.kelvin',l:'色温度 K',min:1800,max:9000,step:50},...lightItems()],
+ '影・陰影':()=>[{sec:'家具や小物の影',on:'shadow.on'},{k:'shadow.str',l:'濃さ',min:0,max:1,step:0.01},{k:'shadow.soft',l:'やわらかさ',min:0,max:6,step:0.1},
+   {sec:'アンビエントオクルージョン（接地面・奥の陰）',on:'ao.on'},{k:'ao.str',l:'強さ',min:0,max:1.6,step:0.01},{k:'ao.radius',l:'広さ',min:1,max:4,step:0.5}],
+ '仕上げ':()=>[{sec:'Bloom（灯り・金属の光のにじみ）',on:'bloom.on'},{k:'bloom.int',l:'強さ',min:0,max:1.6,step:0.01},{k:'bloom.thr',l:'光り始める明るさ',min:0.4,max:1,step:0.01},{k:'bloom.radius',l:'広がり',min:0.5,max:4,step:0.1},
+   {sec:'背景ぼかし（被写界深度）',on:'dof.on'},{k:'dof.str',l:'強さ',min:0,max:1,step:0.01},{k:'dof.focus',l:'ピント位置',min:-10,max:10,step:0.1},{k:'dof.range',l:'ぼけ始める距離',min:1,max:20,step:0.1},{k:'dof.near',l:'手前のぼけ',min:0,max:1,step:0.01},
+   {sec:'色の仕上げ（Color Grading）',on:'grade.on'},{k:'grade.exp',l:'露出',min:0.5,max:1.6,step:0.01},{k:'grade.con',l:'コントラスト',min:0.7,max:1.5,step:0.01},{k:'grade.sat',l:'彩度',min:0,max:1.6,step:0.01},{k:'grade.kelvin',l:'色温度 K',min:4000,max:9000,step:50},{k:'grade.orange',l:'オレンジを抑える',min:0,max:1,step:0.01},{k:'grade.yellow',l:'黄色をオリーブへ',min:0,max:1,step:0.01},{k:'grade.lift',l:'暗部のもち上げ',min:0,max:0.4,step:0.01},
+   {sec:'ビネット（四隅を暗く）',on:'vignette.on'},{k:'vignette.str',l:'強さ',min:0,max:0.7,step:0.01},
+   {sec:'ドット化（ピクセルの粒度）',on:'pixel.on'},{k:'pixel.lines',l:'縦の画素数',min:300,max:1080,step:10}],
+ 'マスター':()=>[{sec:'立ち位置と大きさ（店内の中で）'},{k:'master.pos.0',l:'左右',min:-9,max:0,step:0.05},{k:'master.pos.1',l:'高さ',min:5,max:10,step:0.05},{k:'master.pos.2',l:'奥行き',min:3.6,max:6.6,step:0.05},{k:'master.size',l:'大きさ',min:4,max:8,step:0.01},
+   {sec:'店内の光になじませる'},{k:'master.grade',l:'店内と同じ色調',min:0,max:1,step:0.01},{k:'master.tint',l:'光源の色',type:'color'},{k:'master.tintAmt',l:'光源の色の強さ',min:0,max:1,step:0.01},{k:'master.topLight',l:'上からの灯り',min:0,max:0.8,step:0.01},{k:'master.fill',l:'補助光（顔）',min:0,max:1,step:0.01},{k:'master.aoBottom',l:'カウンター際の陰',min:0,max:0.7,step:0.01},{k:'master.shadow',l:'奥の棚に落ちる影',min:0,max:0.6,step:0.01},
+   {sec:'リムライト（髪・肩の金色の輪郭）',on:'rim.on'},{k:'rim.int',l:'強さ',min:0,max:1.2,step:0.01},{k:'rim.width',l:'幅',min:0.5,max:8,step:0.1},{k:'rim.color',l:'色',type:'color'},{k:'rim.angle',l:'向きの微調整 °',min:-90,max:90,step:1}],
+ 'カメラ':()=>[{sec:'正面カメラ（斜めカメラはこの構図を回す）'},{k:'camera.fov',l:'画角',min:14,max:40,step:0.1},{k:'camera.r',l:'距離',min:20,max:60,step:0.1},{k:'camera.phi',l:'見下ろし',min:1.35,max:1.57,step:0.001},{k:'camera.target.0',l:'注視 左右',min:-12,max:8,step:0.05},{k:'camera.target.1',l:'注視 高さ',min:3,max:12,step:0.05},{k:'camera.target.2',l:'注視 奥行き',min:0,max:12,step:0.05},{k:'camera.near',l:'手前を映さない距離',min:1,max:14,step:0.1},{sec:'起動時の角度（いまの角度がそのまま入ります）'},{k:'view.yaw',l:'左右（°）',min:-18,max:18,step:0.5},{k:'view.pitch',l:'上下（°）',min:-8,max:5,step:0.5}],
+ '保存':()=>[{custom:'save'}]
+};
+function rowHTML(it){
+  if(it.custom==='save')return `<div class="sec"><span>描画の品質（重い効果の細かさ）</span></div><div class="row">${[['high','高'],['mid','中'],['low','低（にじみ・ぼかし・陰影なし）']].map(([k,l])=>`<button class="chip" data-q="${k}" aria-pressed="${look.quality===k}">${l}</button>`).join('')}</div>
+  <div class="sec"><span>保存と読み込み</span></div><p class="note">保存した値はこの端末のブラウザに残り、次に開いたとき自動で読み込みます。別の端末へは「設定をコピー」した文字を貼り付けて移せます。</p>
+  <div class="row"><button class="chip" id="lkSave">この端末に保存</button><button class="chip" id="lkLoad">保存した値を読み込む</button><button class="chip" id="lkReset">初期値に戻す</button></div>
+  <div class="row" style="margin-top:8px"><button class="chip" id="lkCopy">設定をコピー</button><button class="chip" id="lkPaste">下の文字から読み込む</button></div>
+  <textarea id="lkText" spellcheck="false" aria-label="設定の文字"></textarea>`;
+  if(it.sec)return `<div class="sec"><span>${it.sec}</span>${it.on?`<button class="sw" data-sw="${it.on}" aria-pressed="${!!gp(look,it.on)}" aria-label="${it.sec} ON/OFF"></button>`:''}</div>`;
+  const v=gp(look,it.k),id='lk_'+it.k.replace(/\./g,'_');
+  if(it.type==='color')return `<div class="rowL"><label for="${id}">${it.l}</label><input type="color" id="${id}" data-k="${it.k}" value="${v}"><span></span></div>`;
+  return `<div class="rowL"><label for="${id}">${it.l}</label><input type="range" id="${id}" data-k="${it.k}" min="${it.min}" max="${it.max}" step="${it.step}" value="${v}"><input type="number" data-n="${it.k}" min="${it.min}" max="${it.max}" step="${it.step}" value="${v}" aria-label="${it.l}"></div>`;
+}
+function buildLook(){
+  if(!look)return;
+  $('lookTabs').innerHTML=Object.keys(LOOK_TABS).map(t=>`<button class="chip" data-tab="${t}" aria-pressed="${t===lookTab}">${t}</button>`).join('');
+  $('lookBody').innerHTML=LOOK_TABS[lookTab]().map(rowHTML).join('');
+}
+function applyLook(){
+  if(!C3)return;
+  cancelAnimationFrame(lookRaf);
+  lookRaf=requestAnimationFrame(()=>{
+    if(compareOff){const o=JSON.parse(JSON.stringify(look));['shadow','ao','bloom','dof','grade','vignette','rim'].forEach(k=>o[k].on=false);Object.assign(o.master,{grade:0,tintAmt:0,topLight:0,fill:0,aoBottom:0,shadow:0});C3.apply(o)}
+    else C3.apply(look);
+    $('pixBtn').setAttribute('aria-pressed',String(look.pixel.on));
+  });
+}
+$('lookOpen').onclick=()=>{$('look').classList.add('open');buildLook();if(!$('devPanel').hidden)$('devToggle').click()};
+$('lookClose').onclick=()=>$('look').classList.remove('open');
+$('lookCompare').onclick=()=>{compareOff=!compareOff;$('lookCompare').setAttribute('aria-pressed',String(compareOff));$('lookCompare').textContent=compareOff?'効果を戻す':'効果をすべて切って比べる';applyLook()};
+$('look').addEventListener('input',e=>{
+  const t=e.target,k=t.dataset.k||t.dataset.n;if(!k)return;
+  let v=t.type==='color'?t.value:parseFloat(t.value);if(t.type!=='color'&&!isFinite(v))return;
+  spv(look,k,v);
+  if(k.startsWith('view.')){camS.to=null;camS.yaw=look.view.yaw;camS.pitch=look.view.pitch;camMark('')}
+  if(t.dataset.k&&t.type==='range'){const n=$('look').querySelector(`[data-n="${k}"]`);if(n)n.value=v}
+  if(t.dataset.n){const r=$('look').querySelector(`[data-k="${k}"]`);if(r)r.value=v}
+  applyLook();
+});
+$('look').addEventListener('click',e=>{
+  const b=e.target.closest('button');if(!b)return;
+  if(b.dataset.tab){lookTab=b.dataset.tab;buildLook();return}
+  if(b.dataset.sw){const v=!gp(look,b.dataset.sw);spv(look,b.dataset.sw,v);b.setAttribute('aria-pressed',String(v));applyLook();return}
+  if(b.dataset.q){look.quality=b.dataset.q;buildLook();applyLook();return}
+  const txt=$('lkText');
+  if(look&&look.view&&!camS.to){look.view.yaw=Math.round(camS.yaw*2)/2;look.view.pitch=Math.round(camS.pitch*2)/2}
+  if(b.id==='lkSave'){try{localStorage.setItem(LOOK_KEY,JSON.stringify(look));toast('この端末に保存しました')}catch(_){toast('このブラウザでは保存できませんでした。「設定をコピー」で控えてください')}}
+  else if(b.id==='lkLoad'){const d=loadLook();if(d){look=mergeLook(d);buildLook();applyLook();toast('保存した値を読み込みました')}else toast('保存した値がまだありません')}
+  else if(b.id==='lkReset'){look=mergeLook(C3.defaults());buildLook();applyLook();toast('初期値に戻しました（保存はまだしていません）')}
+  else if(b.id==='lkCopy'){const j=JSON.stringify(look);txt.value=j;navigator.clipboard?.writeText(j).then(()=>toast('設定をコピーしました'),()=>{txt.select();toast('下の文字を選んだのでコピーしてください')})}
+  else if(b.id==='lkPaste'){try{look=mergeLook(JSON.parse(txt.value));buildLook();applyLook();toast('読み込みました')}catch(_){toast('文字の形が正しくありません')}}
+});
+function mergeLook(d){C3.apply(d);const s=C3.settings();if(s.view)camGo(s.view.yaw,s.view.pitch,700);return s}
+
+// ---- 起動：animation.json読込 → 全コマ先読み → 吊り棚が降りてくる＋お出迎え1回 → 待機 ----
+async function loadSet(key,progress){
+  if(frameSets[key])return frameSets[key].frames;
+  const base=SETS[key],ver='';
+  const a=await (await fetch(base+'animation.json'+ver)).json();
+  if(key==='hd')anim=a;
+  const paths=new Set();
+  for(const v of Object.values(a.motion)){for(const part of ['frames','entry','exit'])(v[part]||[]).forEach(f=>paths.add(f.path));if(v.hold)paths.add(v.hold.path)}
+  const map=new Map();let n=0;
+  await Promise.all([...paths].map(p=>{const im=new Image();im.decoding='async';im.src=base+p.replace('.png','.webp')+ver;
+    return im.decode().then(()=>{map.set(p,im)}).catch(()=>{}).then(()=>{if(progress)$('loadText').textContent=`素材を読み込み中… ${++n}/${paths.size}`})}));
+  frameSets[key]={frames:map};
+  return map;
+}
+async function switchSet(key){
+  const m=await loadSet(key);frames=m;setKey=key;BASE=SETS[key];
+  document.querySelectorAll('[data-set]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.set===key)));
+  if(C3){C3.clearTextures();C3.setFrame(frames.get(curPath))}
+  sc2d.clear();dirty=true;
+}
+async function start(saved){
+  frames=await loadSet('hd',true);
+  try{await document.fonts?.ready}catch(_){}
+  // 3Dの店内（夕暮れのカフェ）を正面カメラで組み立てる。使えない端末では2D背景で続ける
+  $('loadText').textContent='店内を組み立て中…';
+  await new Promise(r=>setTimeout(r,30));
+  try{
+    if(!window.THREE||!window.Cafe3D)throw new Error('3D scripts missing');
+    C3=Cafe3D.init($('cafe3d'),{settings:loadLook()});
+    look=C3.settings();buildLook();
+    if(look.view){camS.yaw=clampV(look.view.yaw,-YAW_MAX,YAW_MAX);camS.pitch=clampV(look.view.pitch,PIT_MIN,PIT_MAX);camMark(Object.keys(CAMS).find(c=>CAMS[c][0]===camS.yaw&&CAMS[c][1]===camS.pitch)||'')}
+    stage.classList.add('is3d');
+    C3.prewarm([...frames.values()]);
+    new ResizeObserver(()=>C3.resize()).observe(stage);
+  }catch(err){console.warn('3D店内を使えないため2D背景で表示します',err);C3=null;stage.classList.remove('is3d')}
+  if(!C3)$('camBox').hidden=true;
+  setFrame(anim.motion.greeting.frames[0].path);if(C3)C3.setFrame(frames.get(curPath));draw();
+  $('loading').classList.add('gone');
+  // 部屋のプログラムと中身は、ホームが表示されたあとで静かに先読みしておく（押した瞬間に開くように）
+  setTimeout(()=>{loadRoom('today').catch(()=>{});loadRoom('month').catch(()=>{});fetch('data/today.json').catch(()=>{});fetch('data/month.json').catch(()=>{})},2500);
+  requestAnimationFrame(tick);
+  const keepHidden=!!(saved&&saved.uiHidden);
+  setTimeout(()=>{
+    nav.classList.remove('boot');void nav.offsetWidth;
+    if(keepHidden)setUI(true,true);else setUI(false);
+    toGreeting();
+  },380);
+}
+const h=window.claude?.hot;
+h?.ready?h.ready(d=>start(d)):start(h?.data??{});
+}
+</script>
+</body>
+</html>

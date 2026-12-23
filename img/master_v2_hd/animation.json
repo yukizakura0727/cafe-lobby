@@ -1,0 +1,185 @@
+{
+  "revision": "2.1-HD",
+  "character": "new master, warm golden pixel art",
+  "canvas": [
+    1024,
+    1024
+  ],
+  "anchor": "bottom center; art cutoff y=996 (exclusive); x=512",
+  "render_fps": 30,
+  "notes": "Rebuilt from source sprite sheets; source artwork itself is not newly redrawn. Full transparent frames. Keep same world size as 512px v2. Discrete frame swapping, no tween or crossfade. No mouth animation. Do not add per-motion color filters. Character must bypass scene pixelation or low-res rendering.",
+  "motion": {
+    "idle": {
+      "frames": [
+        {
+          "path": "idle/00_rest.png",
+          "ms": 850
+        },
+        {
+          "path": "idle/01_inhale_low.png",
+          "ms": 600
+        },
+        {
+          "path": "idle/02_inhale_high.png",
+          "ms": 950
+        },
+        {
+          "path": "idle/01_inhale_low.png",
+          "ms": 700
+        },
+        {
+          "path": "idle/00_rest.png",
+          "ms": 900
+        },
+        {
+          "path": "idle/03_blink_half.png",
+          "ms": 110
+        },
+        {
+          "path": "idle/04_blink_closed.png",
+          "ms": 140
+        },
+        {
+          "path": "idle/03_blink_half.png",
+          "ms": 130
+        },
+        {
+          "path": "idle/00_rest.png",
+          "ms": 620
+        }
+      ],
+      "loop": true,
+      "notes": "5s loop; three distinct blink poses; blink 380ms; small torso breathing."
+    },
+    "polish": {
+      "frames": [
+        {
+          "path": "polish_v21/00.png",
+          "ms": 340
+        },
+        {
+          "path": "polish_v21/01.png",
+          "ms": 240
+        },
+        {
+          "path": "polish_v21/02.png",
+          "ms": 340
+        },
+        {
+          "path": "polish_v21/03.png",
+          "ms": 240
+        }
+      ],
+      "loop": true,
+      "notes": "Four frames; stop at cycle boundary and return to idle."
+    },
+    "planner": {
+      "entry": [
+        {
+          "path": "planner/00_closed.png",
+          "ms": 750
+        },
+        {
+          "path": "planner/01_opening.png",
+          "ms": 300
+        },
+        {
+          "path": "planner/02_reading.png",
+          "ms": 750
+        }
+      ],
+      "hold": {
+        "path": "planner/03_look_up.png",
+        "until": "dialogue_complete_and_user_click"
+      },
+      "exit": [
+        {
+          "path": "planner/02_reading.png",
+          "ms": 450
+        },
+        {
+          "path": "planner/01_opening.png",
+          "ms": 300
+        },
+        {
+          "path": "planner/00_closed.png",
+          "ms": 700
+        }
+      ],
+      "preview_frames": [
+        {
+          "path": "planner/00_closed.png",
+          "ms": 750
+        },
+        {
+          "path": "planner/01_opening.png",
+          "ms": 300
+        },
+        {
+          "path": "planner/02_reading.png",
+          "ms": 750
+        },
+        {
+          "path": "planner/03_look_up.png",
+          "ms": 2100
+        },
+        {
+          "path": "planner/02_reading.png",
+          "ms": 450
+        },
+        {
+          "path": "planner/01_opening.png",
+          "ms": 300
+        },
+        {
+          "path": "planner/00_closed.png",
+          "ms": 700
+        }
+      ],
+      "notes": "Use hold for dialogue; no lip flap."
+    },
+    "greeting": {
+      "frames": [
+        {
+          "path": "greeting/00_rest.png",
+          "ms": 900
+        },
+        {
+          "path": "greeting/01_raise.png",
+          "ms": 320
+        },
+        {
+          "path": "greeting/02_wave_out.png",
+          "ms": 330
+        },
+        {
+          "path": "greeting/03_wave_in.png",
+          "ms": 250
+        },
+        {
+          "path": "greeting/02_wave_out.png",
+          "ms": 300
+        },
+        {
+          "path": "greeting/03_wave_in.png",
+          "ms": 320
+        },
+        {
+          "path": "greeting/00_rest.png",
+          "ms": 1100
+        }
+      ],
+      "loop": false,
+      "return_to": "idle",
+      "notes": "One shot at home entry; wave twice, return to idle."
+    }
+  },
+  "anchor_px": {
+    "x": 512,
+    "y": 996
+  },
+  "texture_resolution_scale": 2,
+  "notes_patch": [
+    "2026-12-21: motion.polish をカップ磨きHD差し替えパッチ(2.1-HD)に置き換え。旧フレームは polish/ に保管"
+  ]
+}
