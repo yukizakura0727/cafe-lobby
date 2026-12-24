@@ -35,12 +35,12 @@
     { id: 'journal', jp: '日記帳', en: 'Journal', icon: 'journal', link: { type: 'url', url: A + 'XyKv7YE6xFxjPNtA5oeP1L' } },
     { id: 'pc_apps', jp: 'PCアプリ', en: 'PC Apps', icon: 'pc_apps', link: { type: 'url', url: A + 'J4JLQ8ZGjGWdXH4b3yRGPY' } },
     { id: 'purchases', jp: '購入品', en: 'Purchases', icon: 'purchases', link: { type: 'soon' } },
-    { id: 'table', jp: '卓カレンダー', en: 'Table Calendar', icon: 'calendar', link: { type: 'soon', note: '友人と共用する版として、あとで別に作ります' } }
+    { id: 'table', jp: '卓カレンダー', en: 'Table Calendar', icon: 'calendar', link: { type: 'url', url: 'https://yukizakura0727.github.io/takucal/' } }
   ];
 
   var items = [], page = 0, busy = false, H = null, root = null;
   function clone(o) { return JSON.parse(JSON.stringify(o)); }
-  function load() { try { var s = JSON.parse(localStorage.getItem(STORE)); if (Array.isArray(s) && s.length) return s; } catch (_) {} return clone(DEFAULT_ITEMS); }
+  function load() { try { var s = JSON.parse(localStorage.getItem(STORE)); if (Array.isArray(s) && s.length) { s.forEach(function (t) { var d = DEFAULT_ITEMS.filter(function (x) { return x.id === t.id; })[0]; if (d && t.link && t.link.type === 'soon' && d.link.type !== 'soon') t.link = clone(d.link); }); return s; } } catch (_) {} return clone(DEFAULT_ITEMS); }
   function save() { try { localStorage.setItem(STORE, JSON.stringify(items)); } catch (_) { H.toast('このブラウザでは保存できませんでした'); } }
   function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
   function $(id) { return document.getElementById(id); }
